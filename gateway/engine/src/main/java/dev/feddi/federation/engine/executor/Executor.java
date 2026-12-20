@@ -725,6 +725,21 @@ public final class Executor {
                           List<Mono<ExecutionResult>> reusedResults, List<EntityResult> skipped) {
     }
 
+    // When the whole group uses one required variable, its value alone identifies an entity.
+    // Members can read that value from different paths, but must use the same variable name.
+    private static @Nullable String singleRequiredKey(List<ExecutionStep> steps, Map<String, Object> variables,
+                                                       String[] required) {
+        if (!variables.isEmpty() || required.length != 1) {
+            return null;
+        }
+        for (ExecutionStep member : steps) {
+            if (member.requirements().size() != 1 || !member.requirements().containsKey(required[0])) {
+                return null;
+            }
+        }
+        return required[0];
+    }
+
     /** Collects the entities of steps that send the same operation; null if there is nothing to do. */
     private @Nullable Lookup prepare(List<ExecutionStep> steps, SubgraphClient client, ExecutionContext ctx,
                                      Map<String, Object> queryVariables) {
@@ -737,7 +752,8 @@ public final class Executor {
 
         // Group entities by the variables their lookup needs: the same entity often appears
         // at many positions (e.g. one product under many reviews), but is fetched only once.
-        Map<Map<String, Object>, UniqueEntity> uniqueEntities = new LinkedHashMap<>();
+        String singleKey = singleRequiredKey(steps, operationVariables, requiredVariables);
+        Map<Object, UniqueEntity> uniqueEntities = new LinkedHashMap<>();
         List<EntityResult> skipped = new ArrayList<>();
         // The entities' objects are read under the lock of the merges: steps running in parallel merge their
         // results into the same objects
@@ -746,6 +762,22 @@ public final class Executor {
                 ExecutionStep member = steps.get(memberIndex);
                 List<Map<String, Object>> parentContexts = selectParentContexts(member, ctx);
                 RequirementReader reader = new RequirementReader(member.possibleTypes());
+                if (singleKey != null) {
+                    SelectedValue selection = member.requirements().get(singleKey);
+                    for (Map<String, Object> context : parentContexts) {
+                        Object value = reader.extractFromSelectedValue(context, selection);
+                        if (value == null) {
+                            skipped.add(new EntityResult(context, null));
+                        } else {
+                            uniqueEntities.computeIfAbsent(value, key -> {
+                                CompactMap variables = new CompactMap(1);
+                                variables.append(singleKey, key);
+                                return new UniqueEntity(variables);
+                            }).add(context, memberIndex);
+                        }
+                    }
+                    continue;
+                }
                 for (Map<String, Object> context : parentContexts) {
                     // Start with filtered query variables, then overlay requirement variables
                     // Requirement variables take precedence since they're entity-specific
@@ -757,11 +789,12 @@ public final class Executor {
                         skipped.add(new EntityResult(context, null));
                         continue;
                     }
-                    uniqueEntities.computeIfAbsent(stepVariables, UniqueEntity::new).add(context, memberIndex);
+                    uniqueEntities.computeIfAbsent(stepVariables, key -> new UniqueEntity(stepVariables))
+                        .add(context, memberIndex);
                 }
             }
             if (ctx.reuseEntities && client.reusesResults() && !uniqueEntities.isEmpty()) {
-                reuseFetchedObjects(step, ctx, operationVariables, wrapperPath, uniqueEntities, skipped);
+                reuseFetchedObjects(step, ctx, operationVariables, wrapperPath, singleKey, uniqueEntities, skipped);
             }
         }
         if (uniqueEntities.isEmpty() && skipped.isEmpty()) {
@@ -930,8 +963,8 @@ public final class Executor {
      * lookup result. Called under the lock of the merges.
      */
     private void reuseFetchedObjects(ExecutionStep step, ExecutionContext ctx, Map<String, Object> operationVariables,
-                                     List<String> wrapperPath, Map<Map<String, Object>, UniqueEntity> uniqueEntities,
-                                     List<EntityResult> results) {
+                                     List<String> wrapperPath, @Nullable String singleKey,
+                                     Map<Object, UniqueEntity> uniqueEntities, List<EntityResult> results) {
         List<ExecutionPlan.ReuseSource> sources = ctx.reuseSources.get(step.id());
         if (sources == null) {
             return;
@@ -947,10 +980,16 @@ public final class Executor {
             Set<String>[] noTypes = new Set[source.path().size() + 1];
             collectEntityTargets(ctx.getMergedData(), source.path(), noTypes, 0, objects);
             for (Map<String, Object> object : objects) {
-                Map<String, Object> variables = new CompactMap(operationVariables.size() + step.requirements().size());
-                variables.putAll(operationVariables);
-                reader.putVariables(step.requirements(), object, variables);
-                UniqueEntity entity = uniqueEntities.get(variables);
+                Object key;
+                if (singleKey != null) {
+                    key = reader.extractFromSelectedValue(object, step.requirements().get(singleKey));
+                } else {
+                    CompactMap variables = new CompactMap(operationVariables.size() + step.requirements().size());
+                    variables.putAll(operationVariables);
+                    reader.putVariables(step.requirements(), object, variables);
+                    key = variables;
+                }
+                UniqueEntity entity = uniqueEntities.get(key);
                 if (entity == null) {
                     continue;
                 }
@@ -967,7 +1006,7 @@ public final class Executor {
                 if (found == null) {
                     continue;
                 }
-                uniqueEntities.remove(variables);
+                uniqueEntities.remove(key);
                 Map<String, Object> data = new CompactMap(1);
                 data.put(lookupKey, found);
                 for (int i = wrapperPath.size() - 1; i >= 0; i--) {
