@@ -1,5 +1,5 @@
 [versions]
-graphql-java = "0.0.0-2026-11-11T23-22-02-2f17eaf"
+graphql-java = "0.0.0-2026-11-25T10-03-49-c3ac876"
 reactor = "3.9.0"
 antlr = "4.13.2"
 jackson = "2.23.0"
