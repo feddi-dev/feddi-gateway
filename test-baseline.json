@@ -4168,155 +4168,6 @@
           }
         ]
       },
-      "dev.feddi.federation.app.FeddiGatewayConfig": {
-        "line": {
-          "covered": 10,
-          "missed": 0
-        },
-        "branch": {
-          "covered": 1,
-          "missed": 1
-        },
-        "method": {
-          "covered": 7,
-          "missed": 0
-        },
-        "methods": [
-          {
-            "name": "&lt;init&gt;",
-            "desc": "()V",
-            "line": 19,
-            "counters": {
-              "line": {
-                "covered": 1,
-                "missed": 0
-              },
-              "branch": {
-                "covered": 0,
-                "missed": 0
-              },
-              "method": {
-                "covered": 1,
-                "missed": 0
-              }
-            }
-          },
-          {
-            "name": "maxRequestSizeCodecCustomizer",
-            "desc": "(Ldev/feddi/federation/app/FeddiGatewayConfigFile;)Lorg/springframework/boot/http/codec/CodecCustomizer;",
-            "line": 30,
-            "counters": {
-              "line": {
-                "covered": 1,
-                "missed": 0
-              },
-              "branch": {
-                "covered": 0,
-                "missed": 0
-              },
-              "method": {
-                "covered": 1,
-                "missed": 0
-              }
-            }
-          },
-          {
-            "name": "graphQLRoute",
-            "desc": "(Ldev/feddi/federation/app/GraphQLController;)Lorg/springframework/web/reactive/function/server/RouterFunction;",
-            "line": 42,
-            "counters": {
-              "line": {
-                "covered": 1,
-                "missed": 0
-              },
-              "branch": {
-                "covered": 0,
-                "missed": 0
-              },
-              "method": {
-                "covered": 1,
-                "missed": 0
-              }
-            }
-          },
-          {
-            "name": "noOpUsageReporter",
-            "desc": "()Ldev/feddi/federation/extension/UsageReporter;",
-            "line": 52,
-            "counters": {
-              "line": {
-                "covered": 1,
-                "missed": 0
-              },
-              "branch": {
-                "covered": 0,
-                "missed": 0
-              },
-              "method": {
-                "covered": 1,
-                "missed": 0
-              }
-            }
-          },
-          {
-            "name": "lambda$noOpUsageReporter$0",
-            "desc": "(Ldev/feddi/federation/extension/FeddiGatewayRequestContext;Ldev/feddi/federation/extension/ExecutionOutcome;)V",
-            "line": 52,
-            "counters": {
-              "line": {
-                "covered": 1,
-                "missed": 0
-              },
-              "branch": {
-                "covered": 0,
-                "missed": 0
-              },
-              "method": {
-                "covered": 1,
-                "missed": 0
-              }
-            }
-          },
-          {
-            "name": "lambda$maxRequestSizeCodecCustomizer$0",
-            "desc": "(Ldev/feddi/federation/app/FeddiGatewayConfigFile;Lorg/springframework/http/codec/CodecConfigurer;)V",
-            "line": 31,
-            "counters": {
-              "line": {
-                "covered": 5,
-                "missed": 0
-              },
-              "branch": {
-                "covered": 1,
-                "missed": 1
-              },
-              "method": {
-                "covered": 1,
-                "missed": 0
-              }
-            }
-          },
-          {
-            "name": "&lt;clinit&gt;",
-            "desc": "()V",
-            "line": 21,
-            "counters": {
-              "line": {
-                "covered": 1,
-                "missed": 0
-              },
-              "branch": {
-                "covered": 0,
-                "missed": 0
-              },
-              "method": {
-                "covered": 1,
-                "missed": 0
-              }
-            }
-          }
-        ]
-      },
       "dev.feddi.federation.app.FeddiGatewayReloadService": {
         "line": {
           "covered": 107,
@@ -4680,6 +4531,155 @@
             "counters": {
               "line": {
                 "covered": 2,
+                "missed": 0
+              },
+              "branch": {
+                "covered": 0,
+                "missed": 0
+              },
+              "method": {
+                "covered": 1,
+                "missed": 0
+              }
+            }
+          }
+        ]
+      },
+      "dev.feddi.federation.app.FeddiGatewayConfig": {
+        "line": {
+          "covered": 10,
+          "missed": 0
+        },
+        "branch": {
+          "covered": 1,
+          "missed": 1
+        },
+        "method": {
+          "covered": 7,
+          "missed": 0
+        },
+        "methods": [
+          {
+            "name": "&lt;init&gt;",
+            "desc": "()V",
+            "line": 19,
+            "counters": {
+              "line": {
+                "covered": 1,
+                "missed": 0
+              },
+              "branch": {
+                "covered": 0,
+                "missed": 0
+              },
+              "method": {
+                "covered": 1,
+                "missed": 0
+              }
+            }
+          },
+          {
+            "name": "maxRequestSizeCodecCustomizer",
+            "desc": "(Ldev/feddi/federation/app/FeddiGatewayConfigFile;)Lorg/springframework/boot/http/codec/CodecCustomizer;",
+            "line": 30,
+            "counters": {
+              "line": {
+                "covered": 1,
+                "missed": 0
+              },
+              "branch": {
+                "covered": 0,
+                "missed": 0
+              },
+              "method": {
+                "covered": 1,
+                "missed": 0
+              }
+            }
+          },
+          {
+            "name": "graphQLRoute",
+            "desc": "(Ldev/feddi/federation/app/GraphQLController;)Lorg/springframework/web/reactive/function/server/RouterFunction;",
+            "line": 42,
+            "counters": {
+              "line": {
+                "covered": 1,
+                "missed": 0
+              },
+              "branch": {
+                "covered": 0,
+                "missed": 0
+              },
+              "method": {
+                "covered": 1,
+                "missed": 0
+              }
+            }
+          },
+          {
+            "name": "noOpUsageReporter",
+            "desc": "()Ldev/feddi/federation/extension/UsageReporter;",
+            "line": 52,
+            "counters": {
+              "line": {
+                "covered": 1,
+                "missed": 0
+              },
+              "branch": {
+                "covered": 0,
+                "missed": 0
+              },
+              "method": {
+                "covered": 1,
+                "missed": 0
+              }
+            }
+          },
+          {
+            "name": "lambda$noOpUsageReporter$0",
+            "desc": "(Ldev/feddi/federation/extension/FeddiGatewayRequestContext;Ldev/feddi/federation/extension/ExecutionOutcome;)V",
+            "line": 52,
+            "counters": {
+              "line": {
+                "covered": 1,
+                "missed": 0
+              },
+              "branch": {
+                "covered": 0,
+                "missed": 0
+              },
+              "method": {
+                "covered": 1,
+                "missed": 0
+              }
+            }
+          },
+          {
+            "name": "lambda$maxRequestSizeCodecCustomizer$0",
+            "desc": "(Ldev/feddi/federation/app/FeddiGatewayConfigFile;Lorg/springframework/http/codec/CodecConfigurer;)V",
+            "line": 31,
+            "counters": {
+              "line": {
+                "covered": 5,
+                "missed": 0
+              },
+              "branch": {
+                "covered": 1,
+                "missed": 1
+              },
+              "method": {
+                "covered": 1,
+                "missed": 0
+              }
+            }
+          },
+          {
+            "name": "&lt;clinit&gt;",
+            "desc": "()V",
+            "line": 21,
+            "counters": {
+              "line": {
+                "covered": 1,
                 "missed": 0
               },
               "branch": {
@@ -40583,60 +40583,6 @@
           }
         ]
       },
-      "dev.feddi.federation.engine.compose.validation.rules.SatisfiabilityValidationRule$Step": {
-        "line": {
-          "covered": 2,
-          "missed": 0
-        },
-        "branch": {
-          "covered": 0,
-          "missed": 0
-        },
-        "method": {
-          "covered": 2,
-          "missed": 0
-        },
-        "methods": [
-          {
-            "name": "&lt;init&gt;",
-            "desc": "(Ljava/lang/String;Ljava/lang/String;)V",
-            "line": 79,
-            "counters": {
-              "line": {
-                "covered": 1,
-                "missed": 0
-              },
-              "branch": {
-                "covered": 0,
-                "missed": 0
-              },
-              "method": {
-                "covered": 1,
-                "missed": 0
-              }
-            }
-          },
-          {
-            "name": "toString",
-            "desc": "()Ljava/lang/String;",
-            "line": 82,
-            "counters": {
-              "line": {
-                "covered": 1,
-                "missed": 0
-              },
-              "branch": {
-                "covered": 0,
-                "missed": 0
-              },
-              "method": {
-                "covered": 1,
-                "missed": 0
-              }
-            }
-          }
-        ]
-      },
       "dev.feddi.federation.engine.compose.validation.rules.EnumValuesMismatchRule": {
         "line": {
           "covered": 36,
@@ -40750,6 +40696,60 @@
             "name": "lambda$validate$0",
             "desc": "(Ljava/lang/String;)Ljava/util/Map;",
             "line": 50,
+            "counters": {
+              "line": {
+                "covered": 1,
+                "missed": 0
+              },
+              "branch": {
+                "covered": 0,
+                "missed": 0
+              },
+              "method": {
+                "covered": 1,
+                "missed": 0
+              }
+            }
+          }
+        ]
+      },
+      "dev.feddi.federation.engine.compose.validation.rules.SatisfiabilityValidationRule$Step": {
+        "line": {
+          "covered": 2,
+          "missed": 0
+        },
+        "branch": {
+          "covered": 0,
+          "missed": 0
+        },
+        "method": {
+          "covered": 2,
+          "missed": 0
+        },
+        "methods": [
+          {
+            "name": "&lt;init&gt;",
+            "desc": "(Ljava/lang/String;Ljava/lang/String;)V",
+            "line": 79,
+            "counters": {
+              "line": {
+                "covered": 1,
+                "missed": 0
+              },
+              "branch": {
+                "covered": 0,
+                "missed": 0
+              },
+              "method": {
+                "covered": 1,
+                "missed": 0
+              }
+            }
+          },
+          {
+            "name": "toString",
+            "desc": "()Ljava/lang/String;",
+            "line": 82,
             "counters": {
               "line": {
                 "covered": 1,
