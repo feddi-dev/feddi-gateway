@@ -269,7 +269,9 @@ The distribution launcher script supports these environment variables:
 | `JAVA_OPTS`               | Extra JVM options appended to the launch command                                   |
 | `FEDDI_GATEWAY_JVM_OPTS`  | JVM options that replace the launcher's defaults (e.g. another garbage collector)  |
 
-The launcher requires Java 25 or later.
+The launcher requires Java 25 or later. By default, it configures a 2 GiB heap and lets the JVM touch pages on demand.
+Resident memory can grow with load. To pre-touch the heap at startup and avoid first-touch page faults during requests,
+append `-XX:+AlwaysPreTouch` to `JAVA_OPTS`.
 
 ## Repository Layout
 
