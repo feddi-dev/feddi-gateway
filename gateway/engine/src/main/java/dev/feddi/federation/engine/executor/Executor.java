@@ -746,18 +746,25 @@ public final class Executor {
                 ExecutionStep member = steps.get(memberIndex);
                 List<Map<String, Object>> parentContexts = selectParentContexts(member, ctx);
                 RequirementReader reader = new RequirementReader(member.possibleTypes());
+                CompactMap stepVariables = null;
                 for (Map<String, Object> context : parentContexts) {
-                    // Start with filtered query variables, then overlay requirement variables
-                    // Requirement variables take precedence since they're entity-specific
-                    Map<String, Object> stepVariables =
-                        new CompactMap(operationVariables.size() + member.requirements().size());
-                    stepVariables.putAll(operationVariables);
+                    // Every requirement is overwritten, including absent values (null). A duplicate
+                    // or skipped position leaves the candidate map available for the next position.
+                    if (stepVariables == null) {
+                        stepVariables = new CompactMap(operationVariables.size() + member.requirements().size());
+                        stepVariables.putAll(operationVariables);
+                    }
                     reader.putVariables(member.requirements(), context, stepVariables);
                     if (lacksAny(requiredVariables, stepVariables)) {
                         skipped.add(new EntityResult(context, null));
                         continue;
                     }
-                    uniqueEntities.computeIfAbsent(stepVariables, UniqueEntity::new).add(context, memberIndex);
+                    UniqueEntity entity = uniqueEntities.computeIfAbsent(stepVariables, UniqueEntity::new);
+                    entity.add(context, memberIndex);
+                    if (entity.variables() == stepVariables) {
+                        // The map is now a key. Never mutate it again.
+                        stepVariables = null;
+                    }
                 }
             }
             if (ctx.reuseEntities && client.reusesResults() && !uniqueEntities.isEmpty()) {
