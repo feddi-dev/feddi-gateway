@@ -23,6 +23,11 @@ updates:
           - "patch"
     cooldown:
       default-days: 7
+    ignore:
+      # Maven Central lists a stray 2023 branch build (230521-nf-execution) as
+      # graphql-java's latest release; its version sorts above everything else.
+      - dependency-name: "com.graphql-java:graphql-java"
+        versions: ["230521-nf-execution"]
 
   - package-ecosystem: "gradle"
     directory: "/e2e-tests"
