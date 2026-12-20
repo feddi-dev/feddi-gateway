@@ -2,7 +2,7 @@
 graphql-java = "0.0.0-2026-12-16T22-54-32-9822bec"
 reactor = "3.9.0"
 antlr = "4.13.2"
-jackson = "2.23.0"
+jackson = "2.23.1"
 junit-jupiter = "6.1.3"
 assertj = "3.27.7"
 spring-context = "7.1.0"
