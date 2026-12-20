@@ -210,14 +210,19 @@ public final class JsonTreeReader {
         byte[] in = this.in;
         // Eight bytes at a time while none is a quote, a backslash or a control character (SWAR)
         int last = in.length - Long.BYTES;
-        while (at <= last) {
-            long word = (long) LONGS.get(in, at);
-            if (hasZeroByte(word ^ QUOTES) || hasZeroByte(word ^ BACKSLASHES) || hasControl(word)) {
-                break;
-            }
-            at += Long.BYTES;
-        }
         while (true) {
+            while (at <= last) {
+                long word = (long) LONGS.get(in, at);
+                long special = (zeroBytes(word ^ QUOTES) | zeroBytes(word ^ BACKSLASHES)
+                    | ((word - SPACES) & ~word)) & HIGH_BITS;
+                if (special != 0) {
+                    // Subtraction may flag more bytes after a borrow. The first match is exact,
+                    // and the little-endian load puts that byte at the low end of the word.
+                    at += Long.numberOfTrailingZeros(special) / Byte.SIZE;
+                    break;
+                }
+                at += Long.BYTES;
+            }
             byte b = in[at];
             if (b == '"') {
                 pos = at + 1;
@@ -240,14 +245,9 @@ public final class JsonTreeReader {
     private static final long SPACES = 0x2020202020202020L;
     private static final VarHandle LONGS = MethodHandles.byteArrayViewVarHandle(long[].class, ByteOrder.LITTLE_ENDIAN);
 
-    /** Whether one of the eight bytes is zero. */
-    private static boolean hasZeroByte(long word) {
-        return ((word - ONES) & ~word & HIGH_BITS) != 0;
-    }
-
-    /** Whether one of the eight bytes is an ASCII control character (below 0x20). */
-    private static boolean hasControl(long word) {
-        return ((word - SPACES) & ~word & HIGH_BITS) != 0;
+    /** High bits mark zero bytes, possibly with extra matches after the first. */
+    private static long zeroBytes(long word) {
+        return (word - ONES) & ~word;
     }
 
     /** Reads a field name, interned (through a symbol table, so repeated names cost a byte comparison). */

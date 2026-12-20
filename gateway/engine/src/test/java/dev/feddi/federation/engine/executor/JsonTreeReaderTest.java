@@ -84,6 +84,23 @@ class JsonTreeReaderTest {
     }
 
     @Test
+    void resumesScanningAfterEscapesAndRejectsControlBytesInEveryLane() throws Exception {
+        ObjectMapper jackson = new ObjectMapper();
+        for (int offset = 0; offset < 16; offset++) {
+            String prefix = "a".repeat(offset) + "\\\"" + "ä".repeat(8);
+            String suffix = " ".repeat(17) + "\\\\\\\"" + "z".repeat(20);
+            String valid = "[\"" + prefix + suffix + "\",12345678]";
+            assertThat(RawString.decodeAll(JsonTreeReader.read(valid.getBytes(StandardCharsets.UTF_8))))
+                .isEqualTo(jackson.readValue(valid, List.class));
+            for (int control = 0; control < 32; control++) {
+                String invalid = "[\"" + prefix + (char) control + suffix + "\"]";
+                assertThatThrownBy(() -> JsonTreeReader.read(invalid.getBytes(StandardCharsets.UTF_8)))
+                    .isInstanceOf(java.io.IOException.class).hasMessageContaining("Control character");
+            }
+        }
+    }
+
+    @Test
     void rejectsControlCharactersInStrings() {
         String json = "[\"" + "x".repeat(11) + "\u0001" + "\"]";
         assertThatThrownBy(() -> JsonTreeReader.read(json.getBytes(StandardCharsets.UTF_8)))
