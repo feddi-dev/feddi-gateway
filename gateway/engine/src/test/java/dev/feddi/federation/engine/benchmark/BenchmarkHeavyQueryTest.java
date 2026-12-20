@@ -2,6 +2,8 @@ package dev.feddi.federation.engine.benchmark;
 
 import dev.feddi.federation.engine.executor.BatchingOptions;
 import dev.feddi.federation.engine.executor.Executor;
+import dev.feddi.federation.engine.executor.ResponseShape;
+import dev.feddi.federation.engine.executor.ResponseWriter;
 import dev.feddi.federation.engine.executor.SubgraphClient;
 import dev.feddi.federation.engine.planner.ExecutionPlan;
 import dev.feddi.federation.engine.planner.OperationPlanner;
@@ -11,6 +13,7 @@ import dev.feddi.federation.engine.testcase.SchemaDefinition;
 import dev.feddi.federation.engine.testcase.TestCaseLoader;
 import graphql.ExecutionResult;
 import graphql.language.OperationDefinition;
+import graphql.parser.Parser;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -109,13 +112,31 @@ class BenchmarkHeavyQueryTest {
 
     private static SchemaDefinition schema;
     private static ExecutionPlan plan;
+    private static ResponseShape shape;
 
     @BeforeAll
     static void planHeavyQuery() throws Exception {
         schema = new TestCaseLoader().loadSchemaFromClasspath("schemas/benchmark_heavy_query/schema.yaml");
         var normalizer = OperationNormalizer.builder(schema.supergraphSchema())
             .inlineFragments(true).deduplicateFields(true).sortSelections(false).build();
+        shape = ResponseShape.compile(schema.supergraphSchema(), normalizer.normalize(Parser.parse(HEAVY_QUERY))
+            .getDefinitionsOfType(OperationDefinition.class).get(0));
         plan = new OperationPlanner(schema.graph()).plan(Operation.parse(HEAVY_QUERY, normalizer));
+    }
+
+    @ParameterizedTest
+    @EnumSource(BatchingOptions.Mode.class)
+    void serializedHeavyQueryMatchesMonolith(BatchingOptions.Mode mode) {
+        var batching = new BatchingOptions(mode, BatchingOptions.DEFAULT_MAX_BATCH_SIZE);
+        Map<String, SubgraphClient> clients = new LinkedHashMap<>();
+        for (String name : BenchmarkSubgraphs.NAMES) {
+            clients.put(name, new SimulatedSubgraphClient(BenchmarkSubgraphs.subgraph(name), 0, batching));
+        }
+        var result = new Executor(clients).executeWithInternalFields(plan, Map.of()).block();
+        assertThat(result.getErrors()).isEmpty();
+        var expected = BenchmarkSubgraphs.monolith().execute(HEAVY_QUERY);
+        var actual = ResponseWriter.write(shape, result.getData(), result.getErrors(), null);
+        assertThat(actual.json()).isEqualTo(ResponseWriter.write(shape, expected.getData(), List.of(), null).json());
     }
 
     @ParameterizedTest
