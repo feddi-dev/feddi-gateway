@@ -34,6 +34,23 @@ class AliasBatchTest {
     }
 
     @Test
+    void combinedBatchHandlesOmittedVariablesAndReorderedOrMissingKeys() {
+        var optional = operation("query ($id: ID, $tag: String) { user(id: $id, tag: $tag) { id } }");
+        var batch = AliasBatch.combine(List.of(
+            new AliasBatch.Part(optional, List.of(Map.of("id", 1), Map.of("tag", "a"))),
+            new AliasBatch.Part(LOOKUP, List.of(vars("3", 5)))));
+        assertThat(batch.variables()).containsExactly(Map.entry("id_b0", 1), Map.entry("tag_b1", "a"),
+            Map.entry("upc_b2", "3"), Map.entry("weight_b2", 5));
+        CompactMap data = new CompactMap();
+        data.put("_b2_productByUpc", 3);
+        data.put("_b0_user", 1);
+        var parts = batch.splitParts(ExecutionResult.newExecutionResult().data(data).build());
+        assertThat(parts.get(0).get(0).<Map<String, Object>>getData()).containsEntry("user", 1);
+        assertThat(parts.get(0).get(1).<Map<String, Object>>getData()).containsEntry("user", null);
+        assertThat(parts.get(1).get(0).<Map<String, Object>>getData()).containsEntry("productByUpc", 3);
+    }
+
+    @Test
     void sendsOneCopyPerEntity() {
         var batch = AliasBatch.create(LOOKUP, List.of(vars("1", 1), vars("2", 2), vars("3", 3)));
 
