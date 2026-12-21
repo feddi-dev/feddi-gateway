@@ -158,7 +158,8 @@ public final class Executor {
         /** A step, or steps that run together (see {@link StepGroup}). */
         private final class Node {
             final List<ExecutionStep> steps;
-            final List<Node> dependents = new ArrayList<>(2);
+            final int[] dependents;
+            final boolean initiallyReady;
             final AtomicInteger openDependencies;
             final AtomicBoolean finished = new AtomicBoolean();
             volatile StepResult result;
@@ -167,13 +168,13 @@ public final class Executor {
             /** Whether the node's steps send different operations: lookups merged into one request. */
             final boolean mergedLookups;
 
-            Node(List<ExecutionStep> steps, int dependencies) {
-                this.steps = steps;
-                this.openDependencies = new AtomicInteger(dependencies);
-                this.mergedLookups = steps.size() > 1 && steps.stream()
-                    .anyMatch(step -> step.operation() != steps.get(0).operation()
-                        && !OperationTexts.compact(step.operation()).equals(OperationTexts.compact(steps.get(0)
-                            .operation())));
+            Node(Schedule schedule, int index) {
+                steps = schedule.nodes().get(index);
+                dependents = schedule.dependents()[index];
+                int dependencies = schedule.dependencyCounts()[index];
+                initiallyReady = dependencies == 0;
+                openDependencies = new AtomicInteger(dependencies);
+                mergedLookups = schedule.mixedOperations()[index];
             }
 
             ExecutionStep first() {
@@ -209,12 +210,7 @@ public final class Executor {
             }
             nodes = new ArrayList<>(schedule.nodes().size());
             for (int i = 0; i < schedule.nodes().size(); i++) {
-                nodes.add(new Node(schedule.nodes().get(i), schedule.dependencyCounts()[i]));
-            }
-            for (int i = 0; i < nodes.size(); i++) {
-                for (int dependent : schedule.dependents()[i]) {
-                    nodes.get(i).dependents.add(nodes.get(dependent));
-                }
+                nodes.add(new Node(schedule, i));
             }
             openNodes = new AtomicInteger(nodes.size());
 
@@ -231,9 +227,12 @@ public final class Executor {
         }
 
         void start() {
-            // Collected first: a call that completes synchronously starts its dependents right away
-            List<Node> ready = nodes.stream().filter(node -> node.openDependencies.get() == 0).toList();
-            ready.forEach(this::run);
+            // A synchronous call can unblock later nodes before we reach them. Only start original roots.
+            for (Node node : nodes) {
+                if (node.initiallyReady) {
+                    run(node);
+                }
+            }
         }
 
         private void run(Node node) {
@@ -314,13 +313,18 @@ public final class Executor {
                 sink.error(e);
                 return;
             }
-            for (Node dependent : node.dependents) {
+            for (int index : node.dependents) {
+                Node dependent = nodes.get(index);
                 if (dependent.openDependencies.decrementAndGet() == 0) {
                     run(dependent);
                 }
             }
             if (openNodes.decrementAndGet() == 0 && !cancelled) {
-                sink.success(mergeAllStepResults(nodes.stream().map(n -> (Object) n.result).toArray()));
+                ExecutionContext resultContext = new ExecutionContext();
+                for (Node completed : nodes) {
+                    resultContext.merge(completed.result);
+                }
+                sink.success(resultContext);
             }
         }
 
@@ -360,7 +364,19 @@ public final class Executor {
      *                 changed, so nothing fetched before it is reused, neither calls nor entities
      */
     private record Schedule(List<List<ExecutionStep>> nodes, int[] dependencyCounts, int[][] dependents,
-                            boolean[] lookups, boolean mutation, Map<String, Set<String>> repeatedOperations) {
+                            boolean[] lookups, boolean mutation, Map<String, Set<String>> repeatedOperations,
+                            boolean[] mixedOperations) {
+
+        Schedule(List<List<ExecutionStep>> nodes, int[] counts, int[][] dependents, boolean[] lookups,
+                 boolean mutation, Map<String, Set<String>> repeated) {
+            this(nodes, counts, dependents, lookups, mutation, repeated, new boolean[nodes.size()]);
+            for (int i = 0; i < nodes.size(); i++) {
+                var steps = nodes.get(i);
+                var first = steps.getFirst().operation();
+                mixedOperations[i] = steps.size() > 1 && steps.stream().anyMatch(step ->
+                    step.operation() != first && !OperationTexts.compact(step.operation()).equals(OperationTexts.compact(first)));
+            }
+        }
 
         /**
          * This schedule with the lookup nodes to each of the given subgraphs (in alias mode) at the same depth merged
@@ -569,17 +585,6 @@ public final class Executor {
         }
         log.warn("Subgraph '{}' execution error: {}", subgraph, e.getMessage());
         return new SubgraphExecutionError(subgraph, e.getMessage());
-    }
-
-    /**
-     * Merges all step results into a final execution context.
-     */
-    private ExecutionContext mergeAllStepResults(Object[] results) {
-        ExecutionContext ctx = new ExecutionContext();
-        for (Object result : results) {
-            ctx.merge((StepResult) result);
-        }
-        return ctx;
     }
 
     /**
