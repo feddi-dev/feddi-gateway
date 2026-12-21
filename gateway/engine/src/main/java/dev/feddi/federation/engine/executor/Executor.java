@@ -157,27 +157,20 @@ public final class Executor {
 
         /** A step, or steps that run together (see {@link StepGroup}). */
         private final class Node {
-            final List<ExecutionStep> steps;
+            final ScheduledNode scheduled;
             final List<Node> dependents = new ArrayList<>(2);
             final AtomicInteger openDependencies;
             final AtomicBoolean finished = new AtomicBoolean();
             volatile StepResult result;
             volatile Disposable call;
 
-            /** Whether the node's steps send different operations: lookups merged into one request. */
-            final boolean mergedLookups;
-
-            Node(List<ExecutionStep> steps, int dependencies) {
-                this.steps = steps;
+            Node(ScheduledNode scheduled, int dependencies) {
+                this.scheduled = scheduled;
                 this.openDependencies = new AtomicInteger(dependencies);
-                this.mergedLookups = steps.size() > 1 && steps.stream()
-                    .anyMatch(step -> step.operation() != steps.get(0).operation()
-                        && !OperationTexts.compact(step.operation()).equals(OperationTexts.compact(steps.get(0)
-                            .operation())));
             }
 
             ExecutionStep first() {
-                return steps.get(0);
+                return scheduled.steps().getFirst();
             }
         }
 
@@ -291,11 +284,9 @@ public final class Executor {
             if (step.isRoot()) {
                 return executeRootStep(step, queryVariables, clients);
             }
-            if (node.mergedLookups) {
-                return executeMergedLookups(node.steps, sharedContext, queryVariables, clients);
-            }
-            if (node.steps.size() > 1 || step.repeatedExecution()) {
-                return executeGroup(node.steps, sharedContext, queryVariables, clients);
+            var groups = node.scheduled.groups();
+            if (!groups.isEmpty()) {
+                return executeGroup(groups, sharedContext, queryVariables, clients);
             }
             return executeStepWithContext(step, sharedContext, queryVariables, clients);
         }
@@ -308,7 +299,7 @@ public final class Executor {
             try {
                 // Dependents read the shared response tree, so a result enters it before they start
                 sharedContext.merge(result);
-                node.steps.forEach(step -> sharedContext.finishedSteps.add(step.id()));
+                node.scheduled.steps().forEach(step -> sharedContext.finishedSteps.add(step.id()));
             } catch (RuntimeException e) {
                 cancel();
                 sink.error(e);
@@ -345,6 +336,27 @@ public final class Executor {
         return errorResult;
     }
 
+    private record LookupMember(ExecutionStep step, RequirementReader.Lookup requirements) {
+        LookupMember(ExecutionStep step) {
+            this(step, new RequirementReader(step.possibleTypes()).bind(step.requirements()));
+        }
+    }
+
+    /** Group lookup operations once per schedule. Only immutable bindings are shared between executions. */
+    private record ScheduledNode(List<ExecutionStep> steps, List<List<LookupMember>> groups) {
+        static ScheduledNode of(List<ExecutionStep> steps) {
+            if (steps.size() == 1 && !steps.getFirst().repeatedExecution()) {
+                return new ScheduledNode(List.copyOf(steps), List.of());
+            }
+            Map<String, List<LookupMember>> groups = new LinkedHashMap<>();
+            for (ExecutionStep step : steps) {
+                groups.computeIfAbsent(OperationTexts.compact(step.operation()), key -> new ArrayList<>())
+                    .add(new LookupMember(step));
+            }
+            return new ScheduledNode(List.copyOf(steps), groups.values().stream().map(List::copyOf).toList());
+        }
+    }
+
     private static final IdentityCache<ExecutionPlan, Schedule> SCHEDULES = new IdentityCache<>(Schedule::of);
     /** The schedules with merged lookups, by schedule and the subgraphs in alias mode. */
     private static final IdentityCache<Schedule, Map<Set<String>, Schedule>> MERGED_SCHEDULES =
@@ -359,7 +371,7 @@ public final class Executor {
      * @param mutation whether the plan has mutation steps: the lookups after one top-level field must see what it
      *                 changed, so nothing fetched before it is reused, neither calls nor entities
      */
-    private record Schedule(List<List<ExecutionStep>> nodes, int[] dependencyCounts, int[][] dependents,
+    private record Schedule(List<ScheduledNode> nodes, int[] dependencyCounts, int[][] dependents,
                             boolean[] lookups, boolean mutation, Map<String, Set<String>> repeatedOperations) {
 
         /**
@@ -393,7 +405,7 @@ public final class Executor {
             Map<List<Object>, Integer> rounds = new HashMap<>();
             boolean merged = false;
             for (int i = 0; i < count; i++) {
-                ExecutionStep step = nodes.get(i).get(0);
+                ExecutionStep step = nodes.get(i).steps().getFirst();
                 target[i] = i;
                 // Lookups that cannot be aliased are sent on their own by the merged node
                 if (lookups[i] && subgraphs.contains(step.subgraph())) {
@@ -411,7 +423,7 @@ public final class Executor {
             Map<Integer, List<ExecutionStep>> steps = new LinkedHashMap<>();
             Map<Integer, Set<Integer>> waitsFor = new LinkedHashMap<>();
             for (int i = 0; i < count; i++) {
-                steps.computeIfAbsent(target[i], t -> new ArrayList<>()).addAll(nodes.get(i));
+                steps.computeIfAbsent(target[i], t -> new ArrayList<>()).addAll(nodes.get(i).steps());
                 Set<Integer> targetDependencies = waitsFor.computeIfAbsent(target[i], t -> new LinkedHashSet<>());
                 for (int dependency : dependencies.get(i)) {
                     targetDependencies.add(target[dependency]);
@@ -437,7 +449,7 @@ public final class Executor {
             for (int i = 0; i < order.size(); i++) {
                 mergedLookups[i] = lookups[order.get(i)];
             }
-            return new Schedule(order.stream().map(node -> List.copyOf(steps.get(node))).toList(), counts,
+            return new Schedule(order.stream().map(node -> ScheduledNode.of(steps.get(node))).toList(), counts,
                 mergedDependents.stream().map(list -> list.stream().mapToInt(Integer::intValue).toArray())
                     .toArray(int[][]::new),
                 mergedLookups, mutation, repeatedOperations);
@@ -500,7 +512,7 @@ public final class Executor {
                     }
                 }
             }
-            return new Schedule(nodes.stream().map(List::copyOf).toList(), dependencyCounts,
+            return new Schedule(nodes.stream().map(ScheduledNode::of).toList(), dependencyCounts,
                 dependents.stream().map(list -> list.stream().mapToInt(Integer::intValue).toArray())
                     .toArray(int[][]::new),
                 nodeLookups, mutation, repeated);
@@ -515,15 +527,6 @@ public final class Executor {
         return step.repeatedExecution() && step.entityPath() != null
             && step.operation().getOperation() == OperationDefinition.Operation.QUERY
             && !INTROSPECTION_SUBGRAPH.equals(step.subgraph());
-    }
-
-    private Mono<StepResult> executeGroup(List<ExecutionStep> steps, ExecutionContext ctx,
-                                          Map<String, Object> queryVariables, Map<String, SubgraphClient> clients) {
-        SubgraphClient client = clients.get(steps.get(0).subgraph());
-        if (client == null) {
-            return Mono.error(new ExecutionException("No client for subgraph: " + steps.get(0).subgraph()));
-        }
-        return executeRepeatedSteps(steps, client, ctx, queryVariables);
     }
 
     /**
@@ -703,13 +706,17 @@ public final class Executor {
             });
     }
 
-    /**
-     * Executes lookup steps that send the same operation to the same subgraph and wait for the same steps (a
-     * {@link StepGroup}) as one: their entities are deduplicated together and fetched in the same batches.
-     */
-    private Mono<StepResult> executeRepeatedSteps(List<ExecutionStep> steps, SubgraphClient client,
-                                                  ExecutionContext ctx, Map<String, Object> queryVariables) {
-        Lookup lookup = prepare(steps, client, ctx, queryVariables);
+    private Mono<StepResult> executeGroup(List<List<LookupMember>> groups, ExecutionContext ctx,
+                                          Map<String, Object> queryVariables, Map<String, SubgraphClient> clients) {
+        String subgraph = groups.getFirst().getFirst().step().subgraph();
+        SubgraphClient client = clients.get(subgraph);
+        if (client == null) {
+            return Mono.error(new ExecutionException("No client for subgraph: " + subgraph));
+        }
+        if (groups.size() > 1) {
+            return executeMergedLookups(groups, client, ctx, queryVariables);
+        }
+        Lookup lookup = prepare(groups.getFirst(), client, ctx, queryVariables);
         if (lookup == null) {
             return Mono.just(new StepResult());
         }
@@ -725,14 +732,11 @@ public final class Executor {
                           List<Mono<ExecutionResult>> reusedResults, List<EntityResult> skipped) {
     }
 
-    private static final IdentityCache<ExecutionStep, RequirementReader.Lookup> LOOKUP_REQUIREMENTS =
-        new IdentityCache<>(step -> new RequirementReader(step.possibleTypes()).bind(step.requirements()));
-
     /** Collects the entities of steps that send the same operation; null if there is nothing to do. */
-    private @Nullable Lookup prepare(List<ExecutionStep> steps, SubgraphClient client, ExecutionContext ctx,
+    private @Nullable Lookup prepare(List<LookupMember> steps, SubgraphClient client, ExecutionContext ctx,
                                      Map<String, Object> queryVariables) {
         // The steps share the operation, so its properties are the first step's
-        ExecutionStep step = steps.get(0);
+        ExecutionStep step = steps.getFirst().step();
         final Set<String> nullFieldNames = getFirstLevelFieldNames(step.operation());
         final List<String> wrapperPath = lookupWrapperPath(step.operation());
         final Map<String, Object> operationVariables = filterVariablesForOperation(step.operation(), queryVariables);
@@ -746,11 +750,11 @@ public final class Executor {
         // results into the same objects
         synchronized (ctx) {
             for (int memberIndex = 0; memberIndex < steps.size(); memberIndex++) {
-                ExecutionStep member = steps.get(memberIndex);
+                var binding = steps.get(memberIndex);
+                ExecutionStep member = binding.step();
                 List<Map<String, Object>> parentContexts = selectParentContexts(member, ctx);
-                var requirements = LOOKUP_REQUIREMENTS.get(member);
                 for (Map<String, Object> context : parentContexts) {
-                    var stepVariables = requirements.variables(context, operationVariables);
+                    var stepVariables = binding.requirements().variables(context, operationVariables);
                     if (stepVariables == null) {
                         continue;
                     }
@@ -845,17 +849,10 @@ public final class Executor {
      * the lookups that fit into one batch are sent as one aliased operation, the others as they would be on their
      * own.
      */
-    private Mono<StepResult> executeMergedLookups(List<ExecutionStep> steps, ExecutionContext ctx,
-                                                 Map<String, Object> queryVariables,
-                                                 Map<String, SubgraphClient> clients) {
-        // Only the subgraphs of the gateway's clients in alias mode have merged lookups
-        SubgraphClient client = clients.get(steps.get(0).subgraph());
-        Map<String, List<ExecutionStep>> byOperation = new LinkedHashMap<>();
-        for (ExecutionStep step : steps) {
-            byOperation.computeIfAbsent(OperationTexts.compact(step.operation()), text -> new ArrayList<>()).add(step);
-        }
+    private Mono<StepResult> executeMergedLookups(List<List<LookupMember>> groups, SubgraphClient client,
+                                                 ExecutionContext ctx, Map<String, Object> queryVariables) {
         List<Lookup> lookups = new ArrayList<>();
-        for (List<ExecutionStep> group : byOperation.values()) {
+        for (var group : groups) {
             Lookup lookup = prepare(group, client, ctx, queryVariables);
             if (lookup != null) {
                 lookups.add(lookup);
