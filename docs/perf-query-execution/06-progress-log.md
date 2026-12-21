@@ -66,3 +66,11 @@ and the profile. All 44 k6 summaries passed. Tested each candidate on the same c
 | `ca215bd`, `de1282c` | Bind lookup variables and filter missing sources in one pass | Retain the consolidated implementation for review. Median 5,484 vs 5,375 RPS, p95 21.88 vs 23.53 ms. Five-product p95 increased 6.8% at 50 users. |
 | `2412e70`, `99889e9`, `b6d002b`, `251c6db`, `e923202` | Alias metadata, result wrappers, leaf sharing, scheduling, scratch variables | Drop. No clear improvement over the new reader. |
 | `18d4d4b`, `14d2b9a`, `b2f12da` | Traversal hints, grouped fields, JSON whitespace | Drop. The repeats did not establish an additional win. |
+
+## 17. Five-product latency follow-up, December 21, 2026
+
+[19 fresh-host measurements](17-product-latency.md) including 50-user repeats, two arrival rates,
+gateway timing probes and the heavy query. At 50 users the reader measured 9.29 and 9.61 ms p95
+against main at 11.81 and 11.03 ms. The previous regression did not reproduce. The schedule variant
+`ef90659` failed to improve consistently on the reader. Retained the concurrent lookup test and
+kept the execution change and timing probes off the review branch.

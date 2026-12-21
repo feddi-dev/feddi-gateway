@@ -7,7 +7,8 @@
 The candidate reader improved median heavy-query throughput from 5,375 to 5,484 requests/s,
 against 5,592 for Fusion 16.8.2 Native AOT. Estimated gateway CPU per request fell 4.7%.
 On the smaller five-product query, throughput was flat and p95 rose from 9.73 to 10.39 ms
-at 50 concurrent users.
+at 50 concurrent users. A [fresh-host comparison](17-product-latency.md) reversed the p95
+ordering. Moving lookup bindings into the schedule showed no consistent improvement.
 
 ## Previous release comparison
 

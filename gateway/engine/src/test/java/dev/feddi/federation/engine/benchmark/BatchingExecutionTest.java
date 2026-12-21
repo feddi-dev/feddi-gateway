@@ -156,6 +156,24 @@ class BatchingExecutionTest {
             .satisfies(call -> assertThat(call.operation()).doesNotContain("_b0_"));
     }
 
+    @ParameterizedTest
+    @EnumSource(Mode.class)
+    void sharedScheduleKeepsConcurrentLookupInputsSeparate(Mode mode) {
+        String selection = "{ topProducts(first: $count) { upc inStock shippingEstimate reviews { id } } }";
+        var plan = new OperationPlanner(schema.graph())
+            .plan(Operation.parse("query ($count: Int!) " + selection, normalizer));
+        Map<String, SubgraphClient> clients = new LinkedHashMap<>();
+        for (String name : BenchmarkSubgraphs.NAMES) {
+            clients.put(name, new SimulatedSubgraphClient(BenchmarkSubgraphs.subgraph(name), 3,
+                new BatchingOptions(mode, 64)));
+        }
+        var executor = new Executor(clients);
+        var pair = Mono.zip(executor.execute(plan, Map.of("count", 1)),
+            executor.execute(plan, Map.of("count", 5))).block();
+        assertMatchesMonolith(selection.replace("$count", "1"), pair.getT1());
+        assertMatchesMonolith(selection.replace("$count", "5"), pair.getT2());
+    }
+
     private static void assertMatchesMonolith(String query, ExecutionResult result) {
         ExecutionResult expected = BenchmarkSubgraphs.monolith().execute(query);
         assertThat(result.getErrors()).isEmpty();

@@ -162,6 +162,9 @@ None showed enough additional benefit across throughput, CPU and latency to keep
 
 ### Five distinct products
 
+[Follow-up on a fresh AWS host](17-product-latency.md) found lower reader p95 than main in both
+repeats. The cause of the earlier increase remains unresolved.
+
 A separate k6 workload asks for the five products and their inventory and reviews. The check
 requires five different UPCs and checks the response structure without review authors.
 The order was main, reader, reader, main, main, reader. Paired repeats were added because the
