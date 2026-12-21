@@ -22,7 +22,7 @@ It works best overall when used together with the feddi Platform. For full docum
 ### Test Results
 | Suite | Tests | Passed | Failed | Errors | Skipped |
 |:------|------:|-------:|-------:|-------:|--------:|
-| Gateway engine | 1846 | 1845 | - | - | 1 |
+| Gateway engine | 1849 | 1848 | - | - | 1 |
 | Gateway app unit | 122 | 122 | - | - | - |
 | Gateway app integration | 362 | 362 | - | - | - |
 | E2E tests | 35 | 35 | - | - | - |
@@ -34,14 +34,14 @@ It works best overall when used together with the feddi Platform. For full docum
 | Composition errors | 85 |
 | Planning | 157 |
 | Execution | 217 |
-| Engine other | 1344 |
+| Engine other | 1347 |
 
 ### Code Coverage
 | Metric | Coverage | Covered / Total |
 |:-------|---------:|----------------:|
-| Line | 90.3% | 10099/11181 |
-| Branch | 82.1% | 5272/6424 |
-| Method | 90.3% | 1872/2073 |
+| Line | 90.3% | 10083/11165 |
+| Branch | 82.1% | 5274/6426 |
+| Method | 90.3% | 1869/2070 |
 <!-- test-results-end -->
 
 ## Requirements
