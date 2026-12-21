@@ -2,6 +2,8 @@ package dev.feddi.federation.engine.executor;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.feddi.federation.engine.IntrospectionFields;
+import graphql.language.OperationDefinition;
+import graphql.parser.Parser;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
@@ -17,6 +19,23 @@ class JsonTreeReaderTest {
         {"data":{"products":[{"upc":"1","price":899,"weight":10.5,"big":12345678901,"huge":123456789012345678901234,
         "inStock":true,"used":false,"note":null,"name":"Table \\"Oak\\" \\u00e4"}]},"errors":[]}
         """;
+
+    @Test
+    void predictedFieldsRespectWireOrderEscapesAndUnexpectedData() throws Exception {
+        var operation = Parser.parse("{ rows { label: name id } }")
+            .getDefinitionsOfType(OperationDefinition.class).getFirst();
+        for (String input : List.of(
+            "{\"data\":{\"rows\":[{\"label\":\"a\",\"id\":1},{\"id\":2,\"label\":\"b\"}]}}",
+            "{\"data\":{\"rows\":[{\"label\": null},{\"label\" :\"x\",\"other\":3}]},\"errors\":[]}",
+            "{\"errors\":[{\"message\":\"err\"}],\"data\":null}",
+            "{\"data\":{\"rows\":[{\"la\\u0062el\":\"c\",\"id\":4}]}}")) {
+            byte[] bytes = input.getBytes(StandardCharsets.UTF_8);
+            assertThat(RawString.decodeAll(JsonTreeReader.read(bytes, operation)))
+                .isEqualTo(new ObjectMapper().readValue(bytes, Map.class));
+        }
+        assertThatThrownBy(() -> JsonTreeReader.read("{\"data\":{\"rows\"".getBytes(StandardCharsets.UTF_8), operation))
+            .isInstanceOf(java.io.IOException.class);
+    }
 
     @Test
     void readsLikeJackson() throws Exception {
