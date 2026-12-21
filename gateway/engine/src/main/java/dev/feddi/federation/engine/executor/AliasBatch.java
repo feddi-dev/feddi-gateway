@@ -107,7 +107,7 @@ final class AliasBatch {
         Template template = template(operation, size);
 
         Map<String, Object> variables = new LinkedHashMap<>();
-        putVariables(template, variableSets, 0, variables);
+        putVariables(template, variableSets, template.operation().getVariableDefinitions(), 0, variables);
         return new AliasBatch(template.operation(), variables, List.of(new Layout(template.rootKeys(), size, 0)),
             size);
     }
@@ -124,30 +124,33 @@ final class AliasBatch {
             templates.add(template(part.operation(), part.variableSets().size()));
         }
         Map<String, Object> variables = new LinkedHashMap<>();
+        CombinedKey key = new CombinedKey(keys);
+        OperationDefinition operation = cached(COMBINED, key, k -> buildCombined(parts));
         List<Layout> layouts = new ArrayList<>(parts.size());
+        int variableIndex = 0;
         int offset = 0;
         for (int p = 0; p < parts.size(); p++) {
             List<Map<String, Object>> sets = parts.get(p).variableSets();
-            putVariables(templates.get(p), sets, offset, variables);
+            variableIndex = putVariables(templates.get(p), sets, operation.getVariableDefinitions(),
+                variableIndex, variables);
             layouts.add(new Layout(templates.get(p).rootKeys(), sets.size(), offset));
             offset += sets.size();
         }
-        CombinedKey key = new CombinedKey(keys);
-        OperationDefinition operation = cached(COMBINED, key, k -> buildCombined(parts));
         return new AliasBatch(operation, variables, layouts, offset);
     }
 
-    private static void putVariables(Template template, List<Map<String, Object>> variableSets, int offset,
-                                     Map<String, Object> variables) {
-        for (int i = 0; i < variableSets.size(); i++) {
-            String suffix = "_b" + (offset + i);
-            Map<String, Object> set = variableSets.get(i);
+    /** Walk the cached definitions in addCopies order, advancing even for omitted optional variables. */
+    private static int putVariables(Template template, List<Map<String, Object>> sets,
+                                    List<VariableDefinition> definitions, int index, Map<String, Object> variables) {
+        for (var set : sets) {
             for (String name : template.variableNames()) {
+                String renamed = definitions.get(index++).getName();
                 if (set.containsKey(name)) {
-                    variables.put(name + suffix, set.get(name));
+                    variables.put(renamed, set.get(name));
                 }
             }
         }
+        return index;
     }
 
     /**
@@ -209,7 +212,7 @@ final class AliasBatch {
             for (Selection<?> selection : operation.getSelectionSet().getSelections()) {
                 Field field = (Field) selection;
                 Field renamed = renameVariables(field, suffix);
-                selections.add(renamed.transform(b -> b.alias(aliasPrefix + field.getResultKey())));
+                selections.add(renamed.transform(b -> b.alias((aliasPrefix + field.getResultKey()).intern())));
             }
             for (VariableDefinition definition : operation.getVariableDefinitions()) {
                 definitions.add(definition.transform(b -> b.name(definition.getName() + suffix)));
@@ -245,6 +248,8 @@ final class AliasBatch {
             assignError(error, errorsByCopy);
         }
 
+        var fields = operation.getSelectionSet().getSelections();
+        int fieldIndex = 0;
         List<List<ExecutionResult>> parts = new ArrayList<>(layouts.size());
         for (Layout layout : layouts) {
             List<ExecutionResult> results = new ArrayList<>(layout.size());
@@ -253,7 +258,14 @@ final class AliasBatch {
                 if (data != null) {
                     Map<String, Object> entityData = new LinkedHashMap<>();
                     for (String key : layout.rootKeys()) {
-                        entityData.put(key, data.get(PREFIX + i + "_" + key));
+                        String alias = ((Field) fields.get(fieldIndex)).getResultKey();
+                        if (data instanceof CompactMap compact) {
+                            int index = compact.indexOf(alias, fieldIndex);
+                            entityData.put(key, index < 0 ? null : compact.valueAt(index));
+                        } else {
+                            entityData.put(key, data.get(alias));
+                        }
+                        fieldIndex++;
                     }
                     builder.data(entityData);
                 }
