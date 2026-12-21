@@ -39,6 +39,14 @@ benchmark runs (relative only; note the machine and settings).
 | 2026-11-01 | `perf/exp-combined` | 13.6 cleanup | 8 / 20 (unchanged) | not measured (no hot-path change) | Requirements as arrays reverted (measured as noise, `092741`). `ResponseWriter.Output` is `(json, errorCount)`: every `Output` is an exact copy since 13.2, so its separate length is gone; `Output::copy` is the copying sink |
 | 2026-11-02 | `perf/alias-exact-copies` | 13.7 alias batching with one copy per entity | 8 / 20 (unchanged) | AWS `20261102-061903` (3 runs, `batching: alias`) vs `20261101-065724` (`variables`): constant **4,839 vs 4,757**, constant-latency 1,780 vs 1,764, burst 4,348 vs 4,404; 1.03 / 0.88 / 0.99 of Fusion | Padding the alias copies to a power of two is removed (the subgraph resolved the repeated copies too). Merged lookups per subgraph and round measured on top (`054758`): −6.1% / +5.1% / −2.9%, dropped. The benchmark's feddi config needs `batching: alias` for the gain |
 | 2026-11-02 | `perf/alias-exact-copies` | 13.8 final comparison | 8 / 20 (unchanged) | AWS `20261102-070727` (`variables` + Fusion 16.7.0, 3 runs) and `082550` (`alias`, 3 runs), feddi `506b2e0`: `variables` 4,720 / 1,716 / 4,334, `alias` **4,822 / 1,811 / 4,334**, Fusion 4,689 / 2,045 / 4,370 | `alias` is 1.03 / 0.89 / 0.99 of Fusion, `variables` 1.01 / 0.84 / 0.99. Open: constant-latency |
+
+## December 2026
+
+See the [Fusion 16.8.2 report](14-fusion-16-8.md) for the matched controls, p95, memory and validation.
+Six-digit run IDs use the UTC date prefix `20261220-` unless otherwise indicated.
+
+| Date | Commit | Experiment | Subgraph calls | RPS | Notes |
+|---|---|---|---|---|---|
 | 2026-12-20 | `3a07f29` | 14.1 baseline on new staging image | — | AWS 5253 / 2304 / 4433 vs Fusion 16.8.2 AOT 5573 / 2318 / 4553 | Constant / fixed latency / burst throughout. Harness `98a624a`, .NET 11 Native AOT, alias batching. One measured run after warmup per mode. Runs 210248, 212746, 213903 (UTC). The first archive has three valid measurements before the Fusion latency build failed. Retried the missing modes separately. |
 | 2026-12-20 | local probe, `5a65404`, `b9109f4` | 14.2 list caching and lookup keys | — | AWS 5255 and 5259 constant | Last-list identity caching reused 0 of 24,818 bytes in the executable heavy-query fixture. Scratch variable maps reduced candidate map constructions from 335 to 27 in alias mode but throughput was flat (214747). Direct single-key grouping was also flat (221103). Five distinct products on main vs scratch maps measured 13132 vs 13329 (215545, 220319), one pair. Dropped all three. |
 | 2026-12-20 | `3a07f29`, `52d2d63` | 14.3 parser | — | AWS 5200 profiled, 5218 scanner | JFR 221849 showed readObject 5.9% and skipString 4.9% of method samples. Locating special bytes directly and resuming word scanning after escapes (223915) measured below the matching 5251 control with pre-touch off. Dropped. |
