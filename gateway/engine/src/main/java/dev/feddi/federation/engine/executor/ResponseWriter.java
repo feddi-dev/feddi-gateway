@@ -9,6 +9,7 @@ import graphql.schema.GraphQLNonNull;
 import graphql.schema.GraphQLType;
 import org.jspecify.annotations.Nullable;
 
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -60,6 +61,12 @@ public final class ResponseWriter {
          * @param errorCount the number of errors in the response
          */
         T accept(byte[] bytes, int length, int errorCount);
+    }
+
+    /** The sink owns the reservation and releases it on failure or if growth requires a heap buffer. */
+    public interface DirectSink<T> extends Sink<T> {
+        ByteBuffer reserve(int capacity);
+        T commit(int length, int errorCount);
     }
 
     /** Scratch buffers larger than this are not kept for the next response. */
@@ -118,6 +125,10 @@ public final class ResponseWriter {
      */
     public static <T> T write(ResponseShape shape, @Nullable Map<String, Object> data, List<GraphQLError> errors,
                               @Nullable Map<Object, Object> extensions, Sink<T> sink) {
+        if (sink instanceof DirectSink<T> direct) {
+            var target = direct.reserve(Math.clamp(shape.sizeHint, 8192, MAX_SCRATCH));
+            return write(new JsonBuffer(target), shape, data, errors, extensions, sink);
+        }
         Scratch scratch = Thread.currentThread().isVirtual() ? null : SCRATCH.get();
         // A sink that writes another response on the same thread gets a buffer of its own
         boolean reuse = scratch != null && !scratch.inUse;
@@ -176,6 +187,9 @@ public final class ResponseWriter {
             out.writeValue(extensions);
         }
         out.write((byte) '}');
+        if (out.isDirect() && sink instanceof DirectSink<T> direct) {
+            return direct.commit(out.position(), allErrors.size());
+        }
         return sink.accept(out.array(), out.position(), allErrors.size());
     }
 

@@ -2,8 +2,8 @@ package dev.feddi.federation.engine.executor;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.Map;
 
@@ -18,11 +18,19 @@ final class JsonBuffer {
     private static final byte[] FALSE = {'f', 'a', 'l', 's', 'e'};
     private static final byte[] HEX = "0123456789ABCDEF".getBytes(StandardCharsets.US_ASCII);
 
-    private byte[] bytes;
+    private ByteBuffer bytes;
     private int size;
 
     JsonBuffer(int capacity) {
-        bytes = new byte[Math.max(16, capacity)];
+        this(ByteBuffer.allocate(Math.max(16, capacity)));
+    }
+
+    JsonBuffer(ByteBuffer bytes) {
+        this.bytes = bytes;
+    }
+
+    boolean isDirect() {
+        return bytes.isDirect();
     }
 
     int position() {
@@ -35,39 +43,41 @@ final class JsonBuffer {
     }
 
     byte[] toByteArray() {
-        return Arrays.copyOf(bytes, size);
+        return copy(0);
     }
 
     /** A copy of the bytes written from a position on. */
     byte[] copy(int from) {
-        return Arrays.copyOfRange(bytes, from, size);
+        byte[] result = new byte[size - from];
+        bytes.get(from, result);
+        return result;
     }
 
     /** The internal array; valid up to {@link #position()}. */
     byte[] array() {
-        return bytes;
+        return bytes.array();
     }
 
     void write(byte b) {
-        if (size == bytes.length) {
+        if (size == bytes.capacity()) {
             grow(1);
         }
-        bytes[size++] = b;
+        bytes.put(size++, b);
     }
 
     void write(byte[] raw) {
-        if (size + raw.length > bytes.length) {
+        if (size + raw.length > bytes.capacity()) {
             grow(raw.length);
         }
-        System.arraycopy(raw, 0, bytes, size, raw.length);
+        bytes.put(size, raw);
         size += raw.length;
     }
 
     void write(byte[] raw, int offset, int length) {
-        if (size + length > bytes.length) {
+        if (size + length > bytes.capacity()) {
             grow(length);
         }
-        System.arraycopy(raw, offset, bytes, size, length);
+        bytes.put(size, raw, offset, length);
         size += length;
     }
 
@@ -78,10 +88,10 @@ final class JsonBuffer {
     /** Writes the bytes of another buffer from a position on. */
     void write(JsonBuffer other, int from) {
         int length = other.size - from;
-        if (size + length > bytes.length) {
+        if (size + length > bytes.capacity()) {
             grow(length);
         }
-        System.arraycopy(other.bytes, from, bytes, size, length);
+        bytes.put(size, other.bytes, from, length);
         size += length;
     }
 
@@ -92,13 +102,13 @@ final class JsonBuffer {
     void writeString(String value) {
         byte[] utf8 = value.getBytes(StandardCharsets.UTF_8);
         if (!needsEscaping(utf8)) {
-            if (size + utf8.length + 2 > bytes.length) {
+            if (size + utf8.length + 2 > bytes.capacity()) {
                 grow(utf8.length + 2);
             }
-            bytes[size++] = '"';
-            System.arraycopy(utf8, 0, bytes, size, utf8.length);
+            bytes.put(size++, (byte) '"');
+            bytes.put(size, utf8);
             size += utf8.length;
-            bytes[size++] = '"';
+            bytes.put(size++, (byte) '"');
             return;
         }
         writeEscapedString(value);
@@ -118,58 +128,58 @@ final class JsonBuffer {
     private void writeEscapedString(String value) {
         int length = value.length();
         // At most 6 bytes per char (an escaped control character), plus the quotes
-        if (size + length * 6 + 2 > bytes.length) {
+        if (size + length * 6 + 2 > bytes.capacity()) {
             grow(length * 6 + 2);
         }
-        byte[] out = bytes;
+        ByteBuffer out = bytes;
         int at = size;
-        out[at++] = '"';
+        out.put(at++, (byte) '"');
         for (int i = 0; i < length; i++) {
             char c = value.charAt(i);
             if (c < 0x80) {
                 if (c >= 0x20 && c != '"' && c != '\\') {
-                    out[at++] = (byte) c;
+                    out.put(at++, (byte) c);
                 } else {
                     at = escape(out, at, c);
                 }
             } else if (c < 0x800) {
-                out[at++] = (byte) (0xC0 | (c >> 6));
-                out[at++] = (byte) (0x80 | (c & 0x3F));
+                out.put(at++, (byte) (0xC0 | (c >> 6)));
+                out.put(at++, (byte) (0x80 | (c & 0x3F)));
             } else if (Character.isHighSurrogate(c) && i + 1 < length && Character.isLowSurrogate(value.charAt(i + 1))) {
                 int codePoint = Character.toCodePoint(c, value.charAt(++i));
-                out[at++] = (byte) (0xF0 | (codePoint >> 18));
-                out[at++] = (byte) (0x80 | ((codePoint >> 12) & 0x3F));
-                out[at++] = (byte) (0x80 | ((codePoint >> 6) & 0x3F));
-                out[at++] = (byte) (0x80 | (codePoint & 0x3F));
+                out.put(at++, (byte) (0xF0 | (codePoint >> 18)));
+                out.put(at++, (byte) (0x80 | ((codePoint >> 12) & 0x3F)));
+                out.put(at++, (byte) (0x80 | ((codePoint >> 6) & 0x3F)));
+                out.put(at++, (byte) (0x80 | (codePoint & 0x3F)));
             } else if (Character.isSurrogate(c)) {
                 // A lone surrogate has no UTF-8 encoding: escape it, as JSON allows
                 at = escape(out, at, c);
             } else {
-                out[at++] = (byte) (0xE0 | (c >> 12));
-                out[at++] = (byte) (0x80 | ((c >> 6) & 0x3F));
-                out[at++] = (byte) (0x80 | (c & 0x3F));
+                out.put(at++, (byte) (0xE0 | (c >> 12)));
+                out.put(at++, (byte) (0x80 | ((c >> 6) & 0x3F)));
+                out.put(at++, (byte) (0x80 | (c & 0x3F)));
             }
         }
-        out[at++] = '"';
+        out.put(at++, (byte) '"');
         size = at;
     }
 
-    private static int escape(byte[] out, int at, char c) {
-        out[at++] = '\\';
+    private static int escape(ByteBuffer out, int at, char c) {
+        out.put(at++, (byte) '\\');
         switch (c) {
-            case '"' -> out[at++] = '"';
-            case '\\' -> out[at++] = '\\';
-            case '\n' -> out[at++] = 'n';
-            case '\r' -> out[at++] = 'r';
-            case '\t' -> out[at++] = 't';
-            case '\b' -> out[at++] = 'b';
-            case '\f' -> out[at++] = 'f';
+            case '"' -> out.put(at++, (byte) '"');
+            case '\\' -> out.put(at++, (byte) '\\');
+            case '\n' -> out.put(at++, (byte) 'n');
+            case '\r' -> out.put(at++, (byte) 'r');
+            case '\t' -> out.put(at++, (byte) 't');
+            case '\b' -> out.put(at++, (byte) 'b');
+            case '\f' -> out.put(at++, (byte) 'f');
             default -> {
-                out[at++] = 'u';
-                out[at++] = HEX[(c >> 12) & 0xF];
-                out[at++] = HEX[(c >> 8) & 0xF];
-                out[at++] = HEX[(c >> 4) & 0xF];
-                out[at++] = HEX[c & 0xF];
+                out.put(at++, (byte) 'u');
+                out.put(at++, HEX[(c >> 12) & 0xF]);
+                out.put(at++, HEX[(c >> 8) & 0xF]);
+                out.put(at++, HEX[(c >> 4) & 0xF]);
+                out.put(at++, HEX[c & 0xF]);
             }
         }
         return at;
@@ -230,11 +240,11 @@ final class JsonBuffer {
             writeAscii(Long.toString(number));
             return;
         }
-        if (size + 20 > bytes.length) {
+        if (size + 20 > bytes.capacity()) {
             grow(20);
         }
         if (number < 0) {
-            bytes[size++] = '-';
+            bytes.put(size++, (byte) '-');
             number = -number;
         }
         int digits = 1;
@@ -244,7 +254,7 @@ final class JsonBuffer {
         int at = size + digits;
         size = at;
         do {
-            bytes[--at] = (byte) ('0' + number % 10);
+            bytes.put(--at, (byte) ('0' + number % 10));
             number /= 10;
         } while (number != 0);
     }
@@ -259,15 +269,17 @@ final class JsonBuffer {
 
     private void writeAscii(String ascii) {
         int length = ascii.length();
-        if (size + length > bytes.length) {
+        if (size + length > bytes.capacity()) {
             grow(length);
         }
         for (int i = 0; i < length; i++) {
-            bytes[size++] = (byte) ascii.charAt(i);
+            bytes.put(size++, (byte) ascii.charAt(i));
         }
     }
 
     private void grow(int needed) {
-        bytes = Arrays.copyOf(bytes, Math.max(bytes.length * 2, size + needed));
+        ByteBuffer larger = ByteBuffer.allocate(Math.max(bytes.capacity() * 2, size + needed));
+        larger.put(0, bytes, 0, size);
+        bytes = larger;
     }
 }

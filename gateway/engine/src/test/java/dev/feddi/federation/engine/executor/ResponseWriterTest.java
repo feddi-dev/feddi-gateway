@@ -6,6 +6,7 @@ import graphql.schema.GraphQLSchema;
 import graphql.schema.idl.SchemaGenerator;
 import org.junit.jupiter.api.Test;
 
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
@@ -53,6 +54,41 @@ class ResponseWriterTest {
         assertThat(json)
             .contains("Cannot return null for non-nullable field User.name.")
             .endsWith("\"data\":{\"items\":[{\"owner\":{\"title\":\"Core\"}},{\"owner\":null}]}}");
+    }
+
+    @Test
+    void directBufferMatchesHeapForSuccessGrowthAndNonNullErrors() {
+        var operation = Parser.parse("{ items { ... on Product { id name } } }")
+            .getDefinitionsOfType(OperationDefinition.class).getFirst();
+        var shape = ResponseShape.compile(SCHEMA, operation);
+        for (var row : List.of(object("id", "1", "name", "a\nβ"),
+            object("id", "2", "name", "x".repeat(20000)), object("id", null))) {
+            var data = object("items", List.of(row));
+            var expected = ResponseWriter.write(shape, data, List.of(), null);
+            var actual = ResponseWriter.write(shape, data, List.of(), null,
+                new ResponseWriter.DirectSink<ResponseWriter.Output>() {
+                    private final ByteBuffer target = ByteBuffer.allocateDirect(8192);
+
+                    @Override
+                    public ByteBuffer reserve(int capacity) {
+                        return target;
+                    }
+
+                    @Override
+                    public ResponseWriter.Output commit(int length, int errorCount) {
+                        byte[] bytes = new byte[length];
+                        target.get(0, bytes);
+                        return new ResponseWriter.Output(bytes, errorCount);
+                    }
+
+                    @Override
+                    public ResponseWriter.Output accept(byte[] bytes, int length, int errorCount) {
+                        return ResponseWriter.Output.copy(bytes, length, errorCount);
+                    }
+                });
+            assertThat(actual.json()).isEqualTo(expected.json());
+            assertThat(actual.errorCount()).isEqualTo(expected.errorCount());
+        }
     }
 
     private static String write(String query, List<Object> items) {

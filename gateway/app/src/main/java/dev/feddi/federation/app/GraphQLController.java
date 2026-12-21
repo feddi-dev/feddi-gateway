@@ -13,6 +13,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.core.io.buffer.DataBufferFactory;
+import org.springframework.core.io.buffer.DataBufferUtils;
+import org.springframework.core.io.buffer.NettyDataBuffer;
+import org.springframework.core.io.buffer.NettyDataBufferFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
@@ -25,6 +28,7 @@ import org.springframework.web.server.UnsupportedMediaTypeStatusException;
 import reactor.core.publisher.Mono;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -120,8 +124,15 @@ public class GraphQLController {
 
         return gateway.execute(executionInput, requestContext)
             .map(gatewayResult -> {
-                Response response = gatewayResult.toJson((bytes, length, errors) ->
-                    new Response(copy(bytes, length, buffers), errors));
+                Response response;
+                if (buffers instanceof NettyDataBufferFactory netty && netty.isDirect()) {
+                    try (var sink = new DirectResponse(netty)) {
+                        response = gatewayResult.toJson(sink);
+                    }
+                } else {
+                    response = gatewayResult.toJson((bytes, length, errors) ->
+                        new Response(copy(bytes, length, buffers), errors));
+                }
                 long durationNanos = System.nanoTime() - startNanos;
                 int errorCount = response.errorCount();
 
@@ -177,7 +188,41 @@ public class GraphQLController {
         return buffers.allocateBuffer(length).write(bytes, 0, length);
     }
 
-    /** The response body and the number of its errors. */
+    /** Own the reservation until commit transfers it to the HTTP response. */
+    private static final class DirectResponse implements ResponseWriter.DirectSink<Response>, AutoCloseable {
+        private final NettyDataBufferFactory factory;
+        private NettyDataBuffer reserved;
+
+        DirectResponse(NettyDataBufferFactory factory) {
+            this.factory = factory;
+        }
+
+        @Override
+        public ByteBuffer reserve(int capacity) {
+            reserved = factory.allocateBuffer(capacity);
+            return reserved.getNativeBuffer().nioBuffer(0, capacity);
+        }
+
+        @Override
+        public Response commit(int length, int errorCount) {
+            var response = new Response(reserved.writePosition(length), errorCount);
+            reserved = null;
+            return response;
+        }
+
+        @Override
+        public Response accept(byte[] bytes, int length, int errors) {
+            return new Response(copy(bytes, length, factory), errors);
+        }
+
+        @Override
+        public void close() {
+            if (reserved != null) {
+                DataBufferUtils.release(reserved);
+            }
+        }
+    }
+
     private record Response(DataBuffer body, int errorCount) {
     }
 
