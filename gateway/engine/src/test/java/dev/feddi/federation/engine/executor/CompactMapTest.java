@@ -53,6 +53,27 @@ class CompactMapTest {
     }
 
     @Test
+    void collisionsSurviveGrowthRemovalAndReuse() {
+        var map = new CompactMap();
+        map.put("Aa", 1);
+        map.put("BB", 2);
+        assertThat(map.get(new String("BB"))).isEqualTo(2);
+        for (int i = 0; i < 20; i++) {
+            map.put("key" + i, i);
+        }
+        map.remove("Aa");
+        for (int i = 0; i < 10; i++) {
+            map.remove("key" + i);
+        }
+        assertThat(map.get("BB")).isEqualTo(2);
+        assertThat(map.get("key19")).isEqualTo(19);
+        map.clear();
+        map.put("BB", 3);
+        assertThat(map.get("BB")).isEqualTo(3);
+        assertThat(map.get("Aa")).isNull();
+    }
+
+    @Test
     void rejectsNullKeys() {
         assertThatThrownBy(() -> new CompactMap().put(null, 1)).isInstanceOf(NullPointerException.class);
     }

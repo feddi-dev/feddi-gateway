@@ -25,6 +25,11 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
     private String[] keys;
     private @Nullable Object[] values;
     private int size;
+    // Sixteen hash buckets, each holding the first matching position plus one (zero means absent).
+    // Beyond fifteen entries use the ordinary scan, including after a removal until the index is rebuilt.
+    private long slots;
+    private static final int MAX_INDEXED = 15;
+
 
     public CompactMap() {
         this(8);
@@ -47,7 +52,14 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
         }
         String[] keys = this.keys;
         int hash = string.hashCode();
-        for (int i = 0; i < size; i++) {
+        int start = 0;
+        if (size <= MAX_INDEXED) {
+            start = (int) (slots >>> shift(hash) & 15) - 1;
+            if (start < 0) {
+                return -1;
+            }
+        }
+        for (int i = start; i < size; i++) {
             String candidate = keys[i];
             if (candidate == string || candidate.hashCode() == hash && candidate.equals(string)) {
                 return i;
@@ -86,9 +98,23 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
             keys = Arrays.copyOf(keys, size * 2);
             values = Arrays.copyOf(values, size * 2);
         }
+        if (size < MAX_INDEXED) {
+            indexKey(key, size);
+        }
         keys[size] = key;
         values[size] = value;
         size++;
+    }
+
+    private static int shift(int hash) {
+        return (hash & 15) * 4;
+    }
+
+    private void indexKey(String key, int position) {
+        int shift = shift(key.hashCode());
+        if ((slots & (15L << shift)) == 0) {
+            slots |= (position + 1L) << shift;
+        }
     }
 
     @Override
@@ -138,6 +164,12 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
         size--;
         keys[size] = null;
         values[size] = null;
+        if (size <= MAX_INDEXED) {
+            slots = 0;
+            for (int i = 0; i < size; i++) {
+                indexKey(keys[i], i);
+            }
+        }
     }
 
     @Override
@@ -145,6 +177,7 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
         Arrays.fill(keys, 0, size, null);
         Arrays.fill(values, 0, size, null);
         size = 0;
+        slots = 0;
     }
 
     @Override
