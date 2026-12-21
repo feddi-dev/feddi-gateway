@@ -9,8 +9,8 @@ paging reduced peak RSS from 2,281 to 1,335 MiB in the final constant comparison
 all three workloads, discarded experiments and measurement limits.
 
 [Follow-up experiments](15-execution-experiments.md) from merged PR #142. Verified response slots and
-scalar output measured 5,419 vs 5,393 RPS (three runs each). The new writer remains provisional pending
-broader workloads. Fused traversal and subgraph key prediction did not show a convincing gain.
+scalar output measured 5,419 vs 5,393 RPS (three runs each). The other workloads were flat. None of the five
+prototypes demonstrated a consistent improvement across workloads.
 
 ## Earlier milestones
 

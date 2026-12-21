@@ -4,6 +4,24 @@ Start from `d47072a` (includes PR #142). Use the pinned ChilliCream harness `98a
 .NET 11 Native AOT as the external reference and fresh feddi controls on the same host. Target lower gateway CPU
 per successful request and higher throughput while preserving GraphQL output, subgraph calls and tail latency.
 
+## Outcome
+
+Leave all five prototypes on their experiment branches. The writer had a small constant-load signal,
+but the other workloads did not corroborate a throughput gain. A shared mutable slot hint and an additional
+scalar path need stronger justification before adoption. The engine work is available on
+`perf/execution-session` for further investigation. No change to the main branch is recommended.
+
+| Workload | Main RPS | Writer RPS | Difference | Main → writer p95 |
+|---|---:|---:|---:|---:|
+| Constant, median of three | 5,393 | 5,419 | +0.48% | 23.42 → 23.14 ms |
+| Fixed latency | 2,328 | 2,321 | −0.30% | 26.87 → 27.01 ms |
+| Burst | 4,549 | 4,547 | −0.04% | 128.64 → 129.84 ms |
+| Five distinct products | 13,356 | 13,307 | −0.37% | 11.77 → 10.55 ms |
+
+Each workload other than constant has one measurement per build. Small differences in either direction
+are inconclusive. Only constant mode used Fusion in this session. The writer median was 3.3% below
+Fusion's single measurement.
+
 ## Sequence
 
 1. Compile response field access. Specialize the common plain object path, check every predicted index against
@@ -73,15 +91,28 @@ that bytes can actually be reused. The heavy fixture had 2 matching bytes out of
 five-product fixture had 384 out of 910. The experimental writer therefore checks complete flat objects
 with contiguous string values and validates every key, separator and source range after merging.
 
+Passthrough (`8484e18`) reached 13,493 RPS in the shallow query, up 1.4% from the writer alone.
+Gateway CPU per request rounded to 0.266 ms for both builds. On the nested workload the extra checks
+cost more than they saved in the single screen (5,379 RPS, 0.679 ms). We did not adopt the specialization.
+
 ### Response-local storage
 
 The arena prototype (`ae48367`) uses two arrays per page, with independent slices for up to 16 parsed maps.
 When an object outgrows its slice it detaches into private arrays. Small payloads stay on the original path.
 A retained map can keep its whole page alive. Check allocation and peak memory as well as CPU before adopting it.
 
-### Validation checkpoint
+The nested query measured 5,393 RPS, 0.675 ms gateway CPU per request and 1,318 MiB peak RSS.
+This is within the observed control range for throughput and RSS. The single screen provides no evidence
+of an improvement. It did not measure allocated bytes per request.
 
-All 12 fetched k6 summaries passed checks with zero HTTP failures. The full local suite on `a8705da`
-passed 2,368 tests with one skipped. The passthrough (`8484e18`) and arena branches each passed engine tests
-and Checkstyle. Both start from the writer and require independent AWS screens. Run 045936 was awaiting
-retrieval when staging SSO expired. Recheck the control if the instance restarts before continuing.
+## Validation and limits
+
+All 20 k6 summaries passed checks with zero HTTP failures. The full local suite on `a8705da`
+passed 2,368 tests with one skipped. A subsequent engine and Checkstyle run also passed with an added
+concurrency test sharing one shape across 1,000 writes. Each prototype passed engine tests and Checkstyle.
+The parser also passed application unit and integration tests.
+
+These trials screen incremental implementations. They leave open the larger architectural questions of
+shared final storage across parser and executor, registering dependent targets as earlier steps merge,
+and avoiding materialization entirely for eligible subtrees. A useful next measurement would separate
+slot hints from the scalar fast path on a workload with more load-generator headroom.

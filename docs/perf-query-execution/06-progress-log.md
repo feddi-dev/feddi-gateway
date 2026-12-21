@@ -66,3 +66,7 @@ All candidates use the same pinned benchmark `98a624a`.
 | 042245 | `e2c3226` | Constant | 5402 | Fused target selection showed no gain. |
 | 043154, 043935 | `331105f` | Constant | 5460, 5407, 5430 | Predicted JSON keys had little effect after repeats. |
 | 045202 | `d47072a` | Five distinct products | 13356 | Shallow control. |
+| 045936 | `a8705da` | Five distinct products | 13307 | −0.37% against main. |
+| 051421, 052159 | `8484e18` | Five distinct products / constant | 13493 / 5379 | Raw object passthrough had mixed results. |
+| 052934 | `ae48367` | Constant | 5393 | Response-local pages did not improve throughput or peak RSS. |
+| 053847, 055212 | `d47072a` vs `a8705da` | Fixed latency / burst | 2328 / 4549 vs 2321 / 4547 | Single pairs. Keep prototypes separate from main. |

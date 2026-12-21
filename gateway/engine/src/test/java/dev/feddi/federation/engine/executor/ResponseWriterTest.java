@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -66,6 +67,21 @@ class ResponseWriterTest {
         assertThat(new String(result.json(), StandardCharsets.UTF_8))
             .contains("[\"products\",3,\"id\"]")
             .endsWith("\"data\":{\"products\":[{\"name\":\"A\",\"id\":\"1\"},{\"name\":\"B\",\"id\":\"2\"},{\"id\":\"3\"},null]}}");
+    }
+
+    @Test
+    void concurrentWritersVerifyHintsBeforeReadingValues() {
+        var operation = Parser.parse("{ products { name id } }")
+            .getDefinitionsOfType(OperationDefinition.class).getFirst();
+        var shape = ResponseShape.compile(SCHEMA, operation);
+        IntStream.range(0, 1000).parallel().forEach(i -> {
+            String id = Integer.toString(i);
+            var product = i % 2 == 0 ? object("id", id, "hidden", "internal", "name", "A")
+                : object("name", "A", "id", id);
+            var result = ResponseWriter.write(shape, object("products", List.of(product)), List.of(), null);
+            assertThat(new String(result.json(), StandardCharsets.UTF_8))
+                .isEqualTo("{\"data\":{\"products\":[{\"name\":\"A\",\"id\":\"" + id + "\"}]}}");
+        });
     }
 
     private static String write(String query, List<Object> items) {
