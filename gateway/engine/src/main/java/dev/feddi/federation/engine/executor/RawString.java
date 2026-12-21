@@ -39,6 +39,10 @@ public final class RawString implements CharSequence {
         buffer.write(bytes, start, end - start);
     }
 
+    void writeField(JsonBuffer buffer, byte[] key) {
+        buffer.writeField(key, bytes, start, end - start);
+    }
+
     @Override
     public String toString() {
         String value = decoded;

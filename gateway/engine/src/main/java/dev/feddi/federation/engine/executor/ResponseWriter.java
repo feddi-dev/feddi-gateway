@@ -245,8 +245,13 @@ public final class ResponseWriter {
                     continue;
                 }
             }
-            data.write(first ? shape.firstKeyBytes[i] : shape.nextKeyBytes[i]);
+            byte[] key = first ? shape.firstKeyBytes[i] : shape.nextKeyBytes[i];
             first = false;
+            if (value instanceof RawString raw) {
+                raw.writeField(data, key);
+                continue;
+            }
+            data.write(key);
             push(keys[i]);
             boolean valid = type == null ? writeAsIs(value) : writeValue(type, child, value, coordinate);
             depth--;

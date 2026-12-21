@@ -71,6 +71,17 @@ final class JsonBuffer {
         size += length;
     }
 
+    /** Reserve space for a field name and an already encoded string together. */
+    void writeField(byte[] key, byte[] raw, int offset, int length) {
+        int total = key.length + length;
+        if (total > bytes.length - size) {
+            grow(total);
+        }
+        System.arraycopy(key, 0, bytes, size, key.length);
+        System.arraycopy(raw, offset, bytes, size + key.length, length);
+        size += total;
+    }
+
     void writeNull() {
         write(NULL);
     }
