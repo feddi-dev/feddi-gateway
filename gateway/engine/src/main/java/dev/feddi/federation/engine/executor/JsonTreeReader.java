@@ -1,6 +1,9 @@
 package dev.feddi.federation.engine.executor;
 
 import dev.feddi.federation.engine.IntrospectionFields;
+import graphql.language.Field;
+import graphql.language.OperationDefinition;
+import graphql.language.SelectionSet;
 import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
@@ -32,6 +35,37 @@ public final class JsonTreeReader {
     private record Symbol(byte[] bytes, String name) {
     }
 
+    // A prediction only. Every match consumes the exact key and colon from the wire.
+    // A mismatch switches the rest of that object to the generic reader.
+    private record Slot(String key, byte[] prefix, @Nullable Layout children) {
+        Slot(String key, @Nullable Layout children) {
+            this(key.intern(), ("\"" + key + "\":").getBytes(StandardCharsets.UTF_8), children);
+        }
+    }
+
+    private record Layout(Slot[] fields, String[] keys) {
+        Layout(Slot... fields) {
+            this(fields, Arrays.stream(fields).map(Slot::key).toArray(String[]::new));
+        }
+    }
+
+    private static final IdentityCache<OperationDefinition, Layout> LAYOUTS =
+        new IdentityCache<>(op -> new Layout(new Slot("data", slots(op.getSelectionSet()))));
+
+    private static @Nullable Layout slots(@Nullable SelectionSet set) {
+        if (set == null || set.getSelections().isEmpty()) {
+            return null;
+        }
+        Slot[] fields = new Slot[set.getSelections().size()];
+        for (int i = 0; i < fields.length; i++) {
+            if (!(set.getSelections().get(i) instanceof Field field)) {
+                return null;
+            }
+            fields[i] = new Slot(field.getResultKey(), slots(field.getSelectionSet()));
+        }
+        return new Layout(fields);
+    }
+
     private final byte[] in;
     private int pos;
     private Object[] stack = new Object[64];
@@ -48,13 +82,18 @@ public final class JsonTreeReader {
      * @throws IOException if the bytes are not one JSON value
      */
     public static @Nullable Object read(byte[] json) throws IOException {
+        return read(json, null);
+    }
+
+    /** Reads a response using the subgraph operation to predict object keys, including aliases. */
+    public static @Nullable Object read(byte[] json, @Nullable OperationDefinition operation) throws IOException {
         JsonTreeReader reader = new JsonTreeReader(json);
         try {
             reader.skipWhitespace();
             if (reader.pos >= json.length) {
                 throw new IOException("No JSON value");
             }
-            Object value = reader.readValue(null);
+            Object value = reader.readValue(null, operation == null ? null : LAYOUTS.get(operation));
             reader.skipWhitespace();
             if (reader.pos != json.length) {
                 throw new IOException("More than one JSON value at " + reader.pos);
@@ -76,7 +115,7 @@ public final class JsonTreeReader {
         try {
             reader.skipWhitespace();
             while (reader.pos < json.length) {
-                values.add(reader.readValue(null));
+                values.add(reader.readValue(null, null));
                 reader.skipWhitespace();
             }
         } catch (ArrayIndexOutOfBoundsException e) {
@@ -85,18 +124,18 @@ public final class JsonTreeReader {
         return values;
     }
 
-    private @Nullable Object readValue(@Nullable String fieldName) throws IOException {
+    private @Nullable Object readValue(@Nullable String fieldName, @Nullable Layout slots) throws IOException {
         byte b = in[pos];
         switch (b) {
             case '{' -> {
                 enter();
-                CompactMap object = readObject();
+                CompactMap object = readObject(slots);
                 depth--;
                 return object;
             }
             case '[' -> {
                 enter();
-                List<Object> array = readArray();
+                List<Object> array = readArray(slots);
                 depth--;
                 return array;
             }
@@ -135,9 +174,10 @@ public final class JsonTreeReader {
         }
     }
 
-    private CompactMap readObject() throws IOException {
+    private CompactMap readObject(@Nullable Layout slots) throws IOException {
         pos++;
-        CompactMap object = new CompactMap();
+        CompactMap object = slots == null || slots.keys().length > 32
+            ? new CompactMap() : new CompactMap(slots.keys());
         skipWhitespace();
         if (in[pos] == '}') {
             pos++;
@@ -147,15 +187,22 @@ public final class JsonTreeReader {
             if (in[pos] != '"') {
                 throw new IOException("Expected a field name at " + pos);
             }
-            String name = readName();
-            skipWhitespace();
-            if (in[pos++] != ':') {
-                throw new IOException("Expected ':' at " + (pos - 1));
+            int index = object.size();
+            if (slots != null && index < slots.fields().length) {
+                Slot field = slots.fields()[index];
+                byte[] prefix = field.prefix();
+                if (in.length - pos >= prefix.length
+                    && Arrays.equals(in, pos, pos + prefix.length, prefix, 0, prefix.length)) {
+                    pos += prefix.length;
+                    skipWhitespace();
+                    object.append(field.key(), readValue(field.key(), field.children()));
+                } else {
+                    slots = null;
+                    readField(object);
+                }
+            } else {
+                readField(object);
             }
-            skipWhitespace();
-            // Field names of one object are distinct in practice (duplicates, which JSON leaves undefined, keep
-            // both entries and lookups find the first)
-            object.append(name, readValue(name));
             skipWhitespace();
             byte next = in[pos++];
             if (next == '}') {
@@ -168,11 +215,21 @@ public final class JsonTreeReader {
         }
     }
 
+    private void readField(CompactMap object) throws IOException {
+        String name = readName();
+        skipWhitespace();
+        if (in[pos++] != ':') {
+            throw new IOException("Expected ':' at " + (pos - 1));
+        }
+        skipWhitespace();
+        object.append(name, readValue(name, null));
+    }
+
     /**
      * Reads an array. Its items are collected on a stack shared by all arrays of the document and copied into a list
      * of the right size, instead of growing a list.
      */
-    private List<Object> readArray() throws IOException {
+    private List<Object> readArray(@Nullable Layout slots) throws IOException {
         pos++;
         skipWhitespace();
         if (in[pos] == ']') {
@@ -181,7 +238,7 @@ public final class JsonTreeReader {
         }
         int base = stackSize;
         while (true) {
-            Object item = readValue(null);
+            Object item = readValue(null, slots);
             if (stackSize == stack.length) {
                 stack = Arrays.copyOf(stack, stack.length * 2);
             }

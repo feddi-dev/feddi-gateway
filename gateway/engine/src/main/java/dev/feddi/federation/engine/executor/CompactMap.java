@@ -25,6 +25,21 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
     private String[] keys;
     private @Nullable Object[] values;
     private int size;
+    private boolean sharedKeys;
+
+    /** The plan owns the immutable names. Only the prefix of length size is visible in this map. */
+    CompactMap(String[] layout) {
+        keys = layout;
+        sharedKeys = true;
+        values = new Object[layout.length];
+    }
+
+    private void ownKeys() {
+        if (sharedKeys) {
+            keys = Arrays.copyOf(keys, keys.length);
+            sharedKeys = false;
+        }
+    }
 
     public CompactMap() {
         this(8);
@@ -82,9 +97,16 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
      * distinct, such as a parsed JSON object.
      */
     void append(String key, @Nullable Object value) {
+        if (sharedKeys && size < keys.length && keys[size] == key) {
+            values[size++] = value;
+            return;
+        }
         if (size == keys.length) {
-            keys = Arrays.copyOf(keys, size * 2);
-            values = Arrays.copyOf(values, size * 2);
+            keys = Arrays.copyOf(keys, Math.max(8, size * 2));
+            sharedKeys = false;
+            values = Arrays.copyOf(values, keys.length);
+        } else {
+            ownKeys();
         }
         keys[size] = key;
         values[size] = value;
@@ -132,6 +154,7 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
     }
 
     private void removeAt(int index) {
+        ownKeys();
         int moved = size - index - 1;
         System.arraycopy(keys, index + 1, keys, index, moved);
         System.arraycopy(values, index + 1, values, index, moved);
@@ -142,7 +165,9 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
 
     @Override
     public void clear() {
-        Arrays.fill(keys, 0, size, null);
+        if (!sharedKeys) {
+            Arrays.fill(keys, 0, size, null);
+        }
         Arrays.fill(values, 0, size, null);
         size = 0;
     }
