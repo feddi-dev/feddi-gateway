@@ -12,6 +12,29 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class CompactMapTest {
 
     @Test
+    void indexedFieldsRespectCollisionsAndDifferentMergeOrders() {
+        var fields = new CompactMap.Fields(new String[]{"Aa", "BB"});
+        var a = new CompactMap(fields);
+        var b = new CompactMap(fields);
+        for (var row : java.util.List.of(a, b)) {
+            row.append("Aa", 1);
+            assertThat(row.containsKey("BB")).isFalse();
+            row.append("BB", 2);
+            assertThat(row.get(new String("BB"))).isEqualTo(2);
+        }
+        a.put("c", 3);
+        b.put("d", 4);
+        b.remove("Aa");
+        assertThat(a).isEqualTo(Map.of("Aa", 1, "BB", 2, "c", 3));
+        assertThat(b).isEqualTo(Map.of("BB", 2, "d", 4));
+        a.clear();
+        for (int i = 0; i < 40; i++) {
+            a.put("item" + i, i);
+        }
+        assertThat(a).hasSize(40).containsEntry("item39", 39);
+    }
+
+    @Test
     void behavesLikeAnInsertionOrderedMap() {
         CompactMap map = new CompactMap(1);
         Map<String, Object> expected = new LinkedHashMap<>();

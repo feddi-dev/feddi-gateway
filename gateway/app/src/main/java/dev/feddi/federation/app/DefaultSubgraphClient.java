@@ -249,14 +249,14 @@ public class DefaultSubgraphClient implements SubgraphClient {
             }
         }
 
-        return post(OperationTexts.requestBody(operation, variables != null ? variables : Map.of()), false, context,
-            this::readResult)
+        return this.<ExecutionResult>post(OperationTexts.requestBody(operation, variables != null ? variables : Map.of()), false, context,
+            (response, sink) -> readResult(operation, response, sink))
             .doOnError(e -> log.error("[{}] Subgraph call exception: {}", subgraphName, e.getMessage(), e))
             .contextWrite(CACHE_CONTEXT);
     }
 
     /** Reads a subgraph's response to a request: its result, or an error for a failed request. */
-    private void readResult(HttpResponse response, SynchronousSink<ExecutionResult> sink) {
+    private void readResult(OperationDefinition operation, HttpResponse response, SynchronousSink<ExecutionResult> sink) {
         if (response.body().length == 0) {
             if (response.ok()) {
                 sink.next(emptyResult());
@@ -269,7 +269,7 @@ public class DefaultSubgraphClient implements SubgraphClient {
         Map<String, Object> body;
         try {
             @SuppressWarnings("unchecked")
-            Map<String, Object> object = JsonTreeReader.read(response.body()) instanceof Map<?, ?> map
+            Map<String, Object> object = JsonTreeReader.read(response.body(), operation) instanceof Map<?, ?> map
                 ? (Map<String, Object>) map : null;
             body = object;
         } catch (IOException e) {

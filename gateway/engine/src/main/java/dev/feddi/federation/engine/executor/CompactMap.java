@@ -25,6 +25,66 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
     private String[] keys;
     private @Nullable Object[] values;
     private int size;
+    private @Nullable Fields fields;
+
+    /** Shared by objects at the same position in a subgraph operation. Contains no response values. */
+    static final class Fields {
+        final String[] keys;
+        private final byte[] positions = new byte[64];
+        private volatile @Nullable Fields extension;
+
+        Fields(String[] keys) {
+            this.keys = keys;
+            if (keys.length <= 32) {
+                for (int i = 0; i < keys.length; i++) {
+                    int slot = keys[i].hashCode() & 63;
+                    while (positions[slot] != 0) {
+                        slot = (slot + 1) & 63;
+                    }
+                    positions[slot] = (byte) (i + 1);
+                }
+            }
+        }
+
+        int indexOf(String key, int size) {
+            int slot = key.hashCode() & 63;
+            while (true) {
+                int index = positions[slot] - 1;
+                if (index < 0 || index >= size) {
+                    return -1;
+                }
+                if (key.equals(keys[index])) {
+                    return index;
+                }
+                slot = (slot + 1) & 63;
+            }
+        }
+
+        /** Cache one bounded sequence of merged fields. A different merge order takes private keys. */
+        @Nullable Fields extend(String key) {
+            Fields next = extension;
+            if (next == null) {
+                String[] longer = Arrays.copyOf(keys, keys.length + 1);
+                longer[keys.length] = key;
+                next = new Fields(longer);
+                extension = next;
+            }
+            return next.keys[keys.length] == key ? next : null;
+        }
+    }
+
+    CompactMap(Fields layout) {
+        fields = layout;
+        keys = layout.keys;
+        values = new Object[Math.max(8, keys.length)];
+    }
+
+    private void ownKeys() {
+        if (fields != null) {
+            keys = Arrays.copyOf(keys, values.length);
+            fields = null;
+        }
+    }
 
     public CompactMap() {
         this(8);
@@ -44,6 +104,9 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
     private int indexOf(@Nullable Object key) {
         if (!(key instanceof String string)) {
             return -1;
+        }
+        if (fields != null) {
+            return fields.indexOf(string, size);
         }
         String[] keys = this.keys;
         int hash = string.hashCode();
@@ -82,9 +145,26 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
      * distinct, such as a parsed JSON object.
      */
     void append(String key, @Nullable Object value) {
+        if (fields != null) {
+            if (size == keys.length && size < 32) {
+                Fields extended = fields.extend(key);
+                if (extended != null) {
+                    fields = extended;
+                    keys = extended.keys;
+                }
+            }
+            if (size < keys.length && keys[size] == key) {
+                if (size == values.length) {
+                    values = Arrays.copyOf(values, size * 2);
+                }
+                values[size++] = value;
+                return;
+            }
+            ownKeys();
+        }
         if (size == keys.length) {
             keys = Arrays.copyOf(keys, size * 2);
-            values = Arrays.copyOf(values, size * 2);
+            values = Arrays.copyOf(values, keys.length);
         }
         keys[size] = key;
         values[size] = value;
@@ -132,6 +212,7 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
     }
 
     private void removeAt(int index) {
+        ownKeys();
         int moved = size - index - 1;
         System.arraycopy(keys, index + 1, keys, index, moved);
         System.arraycopy(values, index + 1, values, index, moved);
@@ -142,7 +223,9 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
 
     @Override
     public void clear() {
-        Arrays.fill(keys, 0, size, null);
+        if (fields == null) {
+            Arrays.fill(keys, 0, size, null);
+        }
         Arrays.fill(values, 0, size, null);
         size = 0;
     }
