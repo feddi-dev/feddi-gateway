@@ -26,7 +26,7 @@ public final class JsonTreeReader {
     /** The longest number read, in characters (Jackson's default limit). */
     static final int MAX_NUMBER_LENGTH = 1000;
     private static final int SYMBOLS = 4096;
-    /** Interned field names by the hash of their bytes (racy, but entries are immutable). */
+    /** Interned field names by prefix (racy, but entries are immutable). */
     private static final Symbol[] SYMBOL_TABLE = new Symbol[SYMBOLS];
 
     private record Symbol(byte[] bytes, String name) {
@@ -253,8 +253,25 @@ public final class JsonTreeReader {
     /** Reads a field name, interned (through a symbol table, so repeated names cost a byte comparison). */
     private String readName() throws IOException {
         int start = pos;
-        int hash = 0;
         int at = pos + 1;
+        // Include the closing quote for short names. Compare the full token on every hit.
+        int prefix = 0;
+        for (int i = 0; i < 4; i++) {
+            byte b = in[at + i];
+            prefix = (prefix << 8) | (b & 255);
+            if (b == '"') {
+                break;
+            }
+        }
+        int slot = (prefix * 0x9E3779B9) >>> (Integer.SIZE - Integer.numberOfTrailingZeros(SYMBOLS));
+        Symbol symbol = SYMBOL_TABLE[slot];
+        if (symbol != null) {
+            int end = at + symbol.bytes().length;
+            if (end < in.length && in[end] == '"' && Arrays.equals(symbol.bytes(), 0, symbol.bytes().length, in, at, end)) {
+                pos = end + 1;
+                return symbol.name();
+            }
+        }
         boolean escaped = false;
         while (true) {
             byte b = in[at];
@@ -266,17 +283,11 @@ public final class JsonTreeReader {
                 at += 2;
                 continue;
             }
-            hash = 31 * hash + b;
             at++;
         }
         pos = at + 1;
         if (escaped) {
             return decodeString(in, start, pos).intern();
-        }
-        int slot = (hash ^ (hash >>> 16)) & (SYMBOLS - 1);
-        Symbol symbol = SYMBOL_TABLE[slot];
-        if (symbol != null && Arrays.equals(symbol.bytes(), 0, symbol.bytes().length, in, start + 1, at)) {
-            return symbol.name();
         }
         String name = new String(in, start + 1, at - start - 1, StandardCharsets.UTF_8).intern();
         SYMBOL_TABLE[slot] = new Symbol(Arrays.copyOfRange(in, start + 1, at), name);
