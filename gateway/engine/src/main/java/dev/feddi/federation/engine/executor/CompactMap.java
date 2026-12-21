@@ -25,6 +25,28 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
     private String[] keys;
     private @Nullable Object[] values;
     private int size;
+    private boolean shared;
+
+    private CompactMap(CompactMap source) {
+        keys = source.keys;
+        values = source.values;
+        size = source.size;
+        source.shared = true;
+        shared = true;
+    }
+
+    /** The caller must establish that this map has no mutable children. */
+    CompactMap shareLeaf() {
+        return new CompactMap(this);
+    }
+
+    private void detach() {
+        if (shared) {
+            keys = keys.clone();
+            values = values.clone();
+            shared = false;
+        }
+    }
 
     public CompactMap() {
         this(8);
@@ -74,6 +96,7 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
 
     /** Replaces the value at an index found with {@link #indexOf(String, int)}. */
     void setValueAt(int index, @Nullable Object value) {
+        detach();
         values[index] = value;
     }
 
@@ -85,6 +108,9 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
         if (size == keys.length) {
             keys = Arrays.copyOf(keys, size * 2);
             values = Arrays.copyOf(values, size * 2);
+            shared = false;
+        } else {
+            detach();
         }
         keys[size] = key;
         values[size] = value;
@@ -112,7 +138,7 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
         int index = indexOf(key);
         if (index >= 0) {
             Object previous = values[index];
-            values[index] = value;
+            setValueAt(index, value);
             return previous;
         }
         Objects.requireNonNull(key, "map keys cannot be null");
@@ -132,6 +158,7 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
     }
 
     private void removeAt(int index) {
+        detach();
         int moved = size - index - 1;
         System.arraycopy(keys, index + 1, keys, index, moved);
         System.arraycopy(values, index + 1, values, index, moved);
@@ -142,6 +169,7 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
 
     @Override
     public void clear() {
+        detach();
         Arrays.fill(keys, 0, size, null);
         Arrays.fill(values, 0, size, null);
         size = 0;
@@ -275,7 +303,7 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
         @Override
         public @Nullable Object setValue(@Nullable Object value) {
             Object previous = values[index];
-            values[index] = value;
+            setValueAt(index, value);
             return previous;
         }
 

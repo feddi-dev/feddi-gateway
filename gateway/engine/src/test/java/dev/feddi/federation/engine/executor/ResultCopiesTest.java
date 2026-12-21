@@ -34,6 +34,25 @@ class ResultCopiesTest {
     }
 
     @Test
+    void sharedLeavesDetachInEitherDirection() {
+        var leaf = new CompactMap(3);
+        leaf.put("x", 1);
+        leaf.put("y", 2);
+        var copies = ResultCopies.deepCopy(List.of(leaf, leaf, leaf, leaf, leaf));
+        leaf.setValueAt(0, 3);
+        copies.get(0).put("z", 4);
+        copies.get(1).entrySet().iterator().next().setValue(5);
+        copies.get(2).remove("x");
+        copies.get(3).clear();
+        assertThat(leaf).isEqualTo(Map.of("x", 3, "y", 2));
+        assertThat(copies.get(0)).isEqualTo(Map.of("x", 1, "y", 2, "z", 4));
+        assertThat(copies.get(1)).isEqualTo(Map.of("x", 5, "y", 2));
+        assertThat(copies.get(2)).isEqualTo(Map.of("y", 2));
+        assertThat(copies.get(3)).isEmpty();
+        assertThat(copies.get(4)).isEqualTo(Map.of("x", 1, "y", 2));
+    }
+
+    @Test
     void copiesDataThatIsNoObject() {
         List<Object> list = List.of(Map.of("name", "Table"));
 
