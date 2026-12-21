@@ -8,7 +8,9 @@ Grouped entity merges improved median constant throughput by 1.1% in three runs 
 paging reduced peak RSS from 2,281 to 1,335 MiB in the final constant comparison. See the report for
 all three workloads, discarded experiments and measurement limits.
 
-[Follow-up experiment plan](15-execution-experiments.md) from merged PR #142.
+[Follow-up experiments](15-execution-experiments.md) from merged PR #142. Verified response slots and
+scalar output measured 5,419 vs 5,393 RPS (three runs each). The new writer remains provisional pending
+broader workloads. Fused traversal and subgraph key prediction did not show a convincing gain.
 
 ## Earlier milestones
 

@@ -53,3 +53,16 @@ Six-digit run IDs use the UTC date prefix `20261220-` unless otherwise indicated
 | 2026-12-20 | `e91b9bf` | 14.4 launcher | — | AWS 5251 / – / 4432 | Pre-touch off, otherwise identical 2 GiB heap and 1 GiB young generation (222642). Peak RSS 1298/1304 MiB vs 2281/2290 in constant/burst. Reducing the young generation to 512 MiB (224658) gave 805/853 MiB at 5202/4436 RPS. Retained 1 GiB. Resident memory can still grow under longer or different loads. |
 | 2026-12-20 | `8219ef3` | 14.5 distribute and merge results per entity and step | — | AWS 5304 vs 5248 median constant | Both with pre-touch off. Grouped 5293, 5304, 5329 (225925, 230711) vs main 5251, 5248, 5237 (222642, 231816). Median gateway CPU per request estimated from four logical CPUs fell from 0.695 to 0.677 ms. Keep. |
 | 2026-12-20 | `fcf3350` | 14.6 combined launcher and executor | — | AWS 5326 / 2319 / 4456 | 233046, one run per mode. Peak RSS 1335 / 1320 / 1335 MiB. p95 23.57 / 27.06 / 130.18 ms vs main 24.17 / 27.42 / 133.64 ms. After an EC2 restart, five distinct products with inventory and reviews gave 13483 main vs 13418 combined (Dec 21 UTC 005553, 010401). A single pair cannot resolve a 0.5% difference. All 26 k6 summaries had passing checks and zero HTTP failures. Verify the feddi SHA in the build log because the installer retains its original release label. |
+
+## Execution experiments after PR #142
+
+[Plan and findings](15-execution-experiments.md). Run IDs use UTC prefix `20261221-`.
+All candidates use the same pinned benchmark `98a624a`.
+
+| Run | Commit | Workload | RPS | Decision |
+|---|---|---|---|---|
+| 033447, 041015 | `d47072a` | Constant | 5393, 5389, 5403 | Control. Fusion 16.8.2 .NET 11 AOT reached 5602 in 033447. |
+| 035128, 035910 | `a8705da` | Constant | 5432, 5411, 5419 | Use the response writer as the next control. |
+| 042245 | `e2c3226` | Constant | 5402 | Fused target selection showed no gain. |
+| 043154, 043935 | `331105f` | Constant | 5460, 5407, 5430 | Predicted JSON keys had little effect after repeats. |
+| 045202 | `d47072a` | Five distinct products | 13356 | Shallow control. |
