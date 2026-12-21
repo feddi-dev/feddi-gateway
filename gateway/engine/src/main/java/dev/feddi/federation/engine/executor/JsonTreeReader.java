@@ -1,6 +1,7 @@
 package dev.feddi.federation.engine.executor;
 
 import dev.feddi.federation.engine.IntrospectionFields;
+import jdk.incubator.vector.ByteVector;
 import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
@@ -206,17 +207,7 @@ public final class JsonTreeReader {
 
     /** Moves past a string starting at the quote at {@code pos}. */
     private void skipString() throws IOException {
-        int at = pos + 1;
-        byte[] in = this.in;
-        // Eight bytes at a time while none is a quote, a backslash or a control character (SWAR)
-        int last = in.length - Long.BYTES;
-        while (at <= last) {
-            long word = (long) LONGS.get(in, at);
-            if (hasZeroByte(word ^ QUOTES) || hasZeroByte(word ^ BACKSLASHES) || hasControl(word)) {
-                break;
-            }
-            at += Long.BYTES;
-        }
+        int at = VECTOR_ENABLED ? VectorScan.skip(in, pos + 1) : skipWords(in, pos + 1);
         while (true) {
             byte b = in[at];
             if (b == '"') {
@@ -231,6 +222,39 @@ public final class JsonTreeReader {
                 at++;
             }
         }
+    }
+
+    // Resolve the optional class only when the process was launched with --add-modules=jdk.incubator.vector.
+    private static final boolean VECTOR_ENABLED = ModuleLayer.boot().findModule("jdk.incubator.vector").isPresent();
+
+    private static final class VectorScan {
+        private static int skip(byte[] in, int at) {
+            var species = ByteVector.SPECIES_PREFERRED;
+            int last = in.length - species.length();
+            while (at <= last) {
+                var bytes = ByteVector.fromArray(species, in, at);
+                var special = bytes.eq((byte) '"').or(bytes.eq((byte) '\\'))
+                    .or(bytes.and((byte) 0xE0).eq((byte) 0));
+                if (special.anyTrue()) {
+                    return at + special.firstTrue();
+                }
+                at += species.length();
+            }
+            return at;
+        }
+    }
+
+    private static int skipWords(byte[] in, int at) {
+        // Eight bytes at a time while none is a quote, a backslash or a control character (SWAR)
+        int last = in.length - Long.BYTES;
+        while (at <= last) {
+            long word = (long) LONGS.get(in, at);
+            if (hasZeroByte(word ^ QUOTES) || hasZeroByte(word ^ BACKSLASHES) || hasControl(word)) {
+                break;
+            }
+            at += Long.BYTES;
+        }
+        return at;
     }
 
     private static final long ONES = 0x0101010101010101L;
