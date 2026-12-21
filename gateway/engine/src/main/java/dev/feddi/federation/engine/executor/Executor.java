@@ -944,9 +944,7 @@ public final class Executor {
                 continue;
             }
             List<Map<String, Object>> objects = new ArrayList<>();
-            @SuppressWarnings("unchecked")
-            Set<String>[] noTypes = new Set[source.path().size() + 1];
-            collectEntityTargets(ctx.getMergedData(), source.path(), noTypes, 0, objects);
+            REUSE_PATHS.get(source).collect(ctx.getMergedData(), 0, objects);
             for (Map<String, Object> object : objects) {
                 Map<String, Object> variables = new CompactMap(operationVariables.size() + step.requirements().size());
                 variables.putAll(operationVariables);
@@ -1260,49 +1258,73 @@ public final class Executor {
             throw new ExecutionException("Repeated step " + step.id() + " has no entity path; "
                 + "execution plans must be created by the OperationPlanner");
         }
+        // The caller holds the merge lock for traversal and extraction.
         List<Map<String, Object>> targets = new ArrayList<>();
-        // The types required along the path, by depth (looked up once per object)
-        @SuppressWarnings("unchecked")
-        Set<String>[] pathTypes = new Set[step.entityPath().size() + 1];
-        step.entityPathTypes().forEach((depth, types) -> {
-            if (depth < pathTypes.length) {
-                pathTypes[depth] = types;
-            }
-        });
-        // Read under the lock of the merges, which write into these objects
-        synchronized (ctx) {
-            collectEntityTargets(ctx.getMergedData(), step.entityPath(), pathTypes, 0, targets);
-            if (!step.entityTypes().isEmpty()) {
-                // A lookup for one concrete type (e.g. below "... on Book") skips entities of other types.
-                targets.removeIf(target -> target.get(IntrospectionFields.TYPENAME) instanceof String typename
-                    && !step.entityTypes().contains(typename));
-            }
-            return targets;
-        }
+        TARGET_PATHS.get(step).collect(ctx.getMergedData(), 0, targets);
+        return targets;
     }
 
-    /**
-     * Follow response keys, traversing lists without consuming a path segment, and skipping objects whose
-     * {@code __typename} is not one of the types required at their position.
-     */
-    @SuppressWarnings("unchecked")
-    private void collectEntityTargets(Object value, List<String> path, Set<String>[] pathTypes,
-                                      int index, List<Map<String, Object>> targets) {
-        if (value instanceof List<?> list) {
-            for (Object item : list) {
-                collectEntityTargets(item, path, pathTypes, index, targets);
+    private static final IdentityCache<ExecutionStep, TargetPath> TARGET_PATHS =
+        new IdentityCache<>(step -> new TargetPath(step.entityPath(), step.entityPathTypes(), step.entityTypes()));
+    private static final IdentityCache<ExecutionPlan.ReuseSource, TargetPath> REUSE_PATHS =
+        new IdentityCache<>(source -> new TargetPath(source.path(), Map.of(), Set.of()));
+
+    /** The keys and type conditions along one lookup path, including conditions on its final entity. */
+    private static final class TargetPath {
+        private final String[] keys;
+        private final Set<String>[] types;
+        private final Set<String> entityTypes;
+        private final int[] positions;
+
+        @SuppressWarnings("unchecked")
+        TargetPath(List<String> path, Map<Integer, Set<String>> conditions, Set<String> entities) {
+            keys = path.toArray(String[]::new);
+            types = new Set[keys.length + 1];
+            for (int i = 0; i < types.length; i++) {
+                types[i] = conditions.get(i);
             }
-        } else if (value instanceof Map<?, ?> map) {
-            Set<String> types = pathTypes[index];
-            if (types != null && map.get(IntrospectionFields.TYPENAME) instanceof String typename
-                && !types.contains(typename)) {
-                return;
+            entityTypes = entities;
+            positions = new int[keys.length];
+        }
+
+        @SuppressWarnings("unchecked")
+        void collect(Object value, int depth, List<Map<String, Object>> targets) {
+            if (value instanceof List<?> list) {
+                for (Object item : list) {
+                    collect(item, depth, targets);
+                }
+            } else if (value instanceof Map<?, ?> map) {
+                boolean leaf = depth == keys.length;
+                Set<String> allowed = types[depth];
+                if ((allowed != null || leaf && !entityTypes.isEmpty())
+                    && map.get(IntrospectionFields.TYPENAME) instanceof String name
+                    && (allowed != null && !allowed.contains(name)
+                        || leaf && !entityTypes.isEmpty() && !entityTypes.contains(name))) {
+                    return;
+                }
+                if (leaf) {
+                    targets.add((Map<String, Object>) map);
+                } else {
+                    collect(child(map, depth), depth + 1, targets);
+                }
             }
-            if (index == path.size()) {
-                targets.add((Map<String, Object>) map);
-            } else {
-                collectEntityTargets(map.get(path.get(index)), path, pathTypes, index + 1, targets);
+        }
+
+        private Object child(Map<?, ?> map, int depth) {
+            String key = keys[depth];
+            if (!(map instanceof CompactMap compact)) {
+                return map.get(key);
             }
+            // Concurrent traversals can only change a hint. indexOf checks the key on every hit.
+            int hint = positions[depth];
+            int index = compact.indexOf(key, hint);
+            if (index < 0) {
+                return null;
+            }
+            if (index != hint) {
+                positions[depth] = index;
+            }
+            return compact.valueAt(index);
         }
     }
 
