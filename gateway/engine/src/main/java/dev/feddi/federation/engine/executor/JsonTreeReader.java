@@ -338,6 +338,13 @@ public final class JsonTreeReader {
     }
 
     private void skipWhitespace() {
+        // Most adjacent tokens in a subgraph response have no whitespace between them.
+        if (pos < in.length && (in[pos] & 0xff) <= ' ') {
+            consumeWhitespace();
+        }
+    }
+
+    private void consumeWhitespace() {
         byte[] in = this.in;
         int at = pos;
         while (at < in.length) {
