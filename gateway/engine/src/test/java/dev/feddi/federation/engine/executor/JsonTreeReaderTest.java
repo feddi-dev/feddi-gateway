@@ -19,6 +19,18 @@ class JsonTreeReaderTest {
         """;
 
     @Test
+    void scansStringsAtEveryByteOffset() throws Exception {
+        var mapper = new ObjectMapper();
+        for (int i = 0; i <= 80; i++) {
+            String prefix = "a".repeat(i);
+            var values = List.of(prefix, prefix + "\"ä\\🦊", prefix + "\n", "padding after the quote");
+            assertThat(RawString.decodeAll(JsonTreeReader.read(mapper.writeValueAsBytes(values)))).isEqualTo(values);
+            byte[] invalid = ("\"" + prefix + "\t" + prefix + "\"").getBytes(StandardCharsets.UTF_8);
+            assertThatThrownBy(() -> JsonTreeReader.read(invalid)).hasMessageContaining("Control character");
+        }
+    }
+
+    @Test
     void readsLikeJackson() throws Exception {
         Object read = JsonTreeReader.read(JSON.getBytes(StandardCharsets.UTF_8));
 

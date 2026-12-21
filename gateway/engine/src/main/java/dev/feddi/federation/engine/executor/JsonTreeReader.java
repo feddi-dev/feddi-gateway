@@ -212,7 +212,10 @@ public final class JsonTreeReader {
         int last = in.length - Long.BYTES;
         while (at <= last) {
             long word = (long) LONGS.get(in, at);
-            if (hasZeroByte(word ^ QUOTES) || hasZeroByte(word ^ BACKSLASHES) || hasControl(word)) {
+            long special = zeroBytes(word ^ QUOTES) | zeroBytes(word ^ BACKSLASHES) | ((word - SPACES) & ~word);
+            special &= HIGH_BITS;
+            if (special != 0) {
+                at += Long.numberOfTrailingZeros(special) / Byte.SIZE;
                 break;
             }
             at += Long.BYTES;
@@ -240,14 +243,9 @@ public final class JsonTreeReader {
     private static final long SPACES = 0x2020202020202020L;
     private static final VarHandle LONGS = MethodHandles.byteArrayViewVarHandle(long[].class, ByteOrder.LITTLE_ENDIAN);
 
-    /** Whether one of the eight bytes is zero. */
-    private static boolean hasZeroByte(long word) {
-        return ((word - ONES) & ~word & HIGH_BITS) != 0;
-    }
-
-    /** Whether one of the eight bytes is an ASCII control character (below 0x20). */
-    private static boolean hasControl(long word) {
-        return ((word - SPACES) & ~word & HIGH_BITS) != 0;
+    /** Subtraction can borrow into later bytes. Only the first matching byte is significant. */
+    private static long zeroBytes(long word) {
+        return (word - ONES) & ~word;
     }
 
     /** Reads a field name, interned (through a symbol table, so repeated names cost a byte comparison). */
