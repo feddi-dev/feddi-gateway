@@ -64,3 +64,11 @@ tasks.named('test') {
     systemProperty 'randomGraph.features', project.findProperty('randomGraphFeatures') ?: ''
     systemProperty 'randomGraph.writeFixture', project.findProperty('randomGraphWriteFixture') ?: ''
 }
+
+tasks.withType(JavaCompile).configureEach {
+    options.compilerArgs += ['--add-modules', 'jdk.incubator.vector']
+}
+
+tasks.withType(Test).configureEach {
+    jvmArgs '--add-modules', 'jdk.incubator.vector'
+}

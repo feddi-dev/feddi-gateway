@@ -1,13 +1,11 @@
 package dev.feddi.federation.engine.executor;
 
 import dev.feddi.federation.engine.IntrospectionFields;
+import jdk.incubator.vector.ByteVector;
 import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
-import java.lang.invoke.MethodHandles;
-import java.lang.invoke.VarHandle;
 import java.math.BigInteger;
-import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -208,17 +206,16 @@ public final class JsonTreeReader {
     private void skipString() throws IOException {
         int at = pos + 1;
         byte[] in = this.in;
-        // Eight bytes at a time while none is a quote, a backslash or a control character (SWAR)
-        int last = in.length - Long.BYTES;
+        var species = ByteVector.SPECIES_PREFERRED;
+        int last = in.length - species.length();
         while (at <= last) {
-            long word = (long) LONGS.get(in, at);
-            long special = zeroBytes(word ^ QUOTES) | zeroBytes(word ^ BACKSLASHES) | ((word - SPACES) & ~word);
-            special &= HIGH_BITS;
-            if (special != 0) {
-                at += Long.numberOfTrailingZeros(special) / Byte.SIZE;
+            var bytes = ByteVector.fromArray(species, in, at);
+            var special = bytes.eq((byte) '"').or(bytes.eq((byte) '\\'))
+                .or(bytes.and((byte) 0xE0).eq((byte) 0));
+            at += special.firstTrue();
+            if (special.anyTrue()) {
                 break;
             }
-            at += Long.BYTES;
         }
         while (true) {
             byte b = in[at];
@@ -234,18 +231,6 @@ public final class JsonTreeReader {
                 at++;
             }
         }
-    }
-
-    private static final long ONES = 0x0101010101010101L;
-    private static final long HIGH_BITS = 0x8080808080808080L;
-    private static final long QUOTES = 0x2222222222222222L;
-    private static final long BACKSLASHES = 0x5C5C5C5C5C5C5C5CL;
-    private static final long SPACES = 0x2020202020202020L;
-    private static final VarHandle LONGS = MethodHandles.byteArrayViewVarHandle(long[].class, ByteOrder.LITTLE_ENDIAN);
-
-    /** Subtraction can borrow into later bytes. Only the first matching byte is significant. */
-    private static long zeroBytes(long word) {
-        return (word - ONES) & ~word;
     }
 
     /** Reads a field name, interned (through a symbol table, so repeated names cost a byte comparison). */
