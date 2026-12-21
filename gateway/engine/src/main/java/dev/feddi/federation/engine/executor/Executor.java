@@ -725,6 +725,38 @@ public final class Executor {
                           List<Mono<ExecutionResult>> reusedResults, List<EntityResult> skipped) {
     }
 
+    private record DirectRequirement(String variable, String field) {
+        private static final IdentityCache<ExecutionStep, List<DirectRequirement>> CACHE =
+            new IdentityCache<>(DirectRequirement::compile);
+
+        private static List<DirectRequirement> compile(ExecutionStep step) {
+            List<DirectRequirement> fields = new ArrayList<>();
+            for (var entry : step.requirements().entrySet()) {
+                var alternatives = entry.getValue().alternatives();
+                if (alternatives.size() != 1 || !(alternatives.getFirst() instanceof Path path)
+                    || path.hasInitialTypeCondition() || path.segments().size() != 1
+                    || path.segments().getFirst().typeCondition() != null) {
+                    return List.of();
+                }
+                fields.add(new DirectRequirement(entry.getKey(), path.segments().getFirst().fieldName().intern()));
+            }
+            return List.copyOf(fields);
+        }
+
+        /** A missing field excludes the position. A present null still needs downstream null propagation. */
+        static boolean read(List<DirectRequirement> fields, Map<String, Object> context, CompactMap variables) {
+            for (int i = 0; i < fields.size(); i++) {
+                var field = fields.get(i);
+                Object value = context.get(field.field());
+                if (value == null && !context.containsKey(field.field())) {
+                    return false;
+                }
+                variables.append(field.variable(), value);
+            }
+            return true;
+        }
+    }
+
     /** Collects the entities of steps that send the same operation; null if there is nothing to do. */
     private @Nullable Lookup prepare(List<ExecutionStep> steps, SubgraphClient client, ExecutionContext ctx,
                                      Map<String, Object> queryVariables) {
@@ -744,15 +776,22 @@ public final class Executor {
         synchronized (ctx) {
             for (int memberIndex = 0; memberIndex < steps.size(); memberIndex++) {
                 ExecutionStep member = steps.get(memberIndex);
-                List<Map<String, Object>> parentContexts = selectParentContexts(member, ctx);
+                var fields = DirectRequirement.CACHE.get(member);
+                boolean direct = !fields.isEmpty() && operationVariables.isEmpty();
+                List<Map<String, Object>> parentContexts = selectParentContexts(member, ctx, direct);
                 RequirementReader reader = new RequirementReader(member.possibleTypes());
                 for (Map<String, Object> context : parentContexts) {
                     // Start with filtered query variables, then overlay requirement variables
                     // Requirement variables take precedence since they're entity-specific
-                    Map<String, Object> stepVariables =
-                        new CompactMap(operationVariables.size() + member.requirements().size());
-                    stepVariables.putAll(operationVariables);
-                    reader.putVariables(member.requirements(), context, stepVariables);
+                    var stepVariables = new CompactMap(operationVariables.size() + member.requirements().size());
+                    if (direct) {
+                        if (!DirectRequirement.read(fields, context, stepVariables)) {
+                            continue;
+                        }
+                    } else {
+                        stepVariables.putAll(operationVariables);
+                        reader.putVariables(member.requirements(), context, stepVariables);
+                    }
                     if (lacksAny(requiredVariables, stepVariables)) {
                         skipped.add(new EntityResult(List.of(context), null, null));
                         continue;
@@ -1254,7 +1293,8 @@ public final class Executor {
      * objects at the step's entity path. An absent target must not fall back to unrelated
      * objects that happen to have the same key fields (see #49).
      */
-    private List<Map<String, Object>> selectParentContexts(ExecutionStep step, ExecutionContext ctx) {
+    private List<Map<String, Object>> selectParentContexts(ExecutionStep step, ExecutionContext ctx,
+                                                           boolean direct) {
         if (step.entityPath() == null) {
             throw new ExecutionException("Repeated step " + step.id() + " has no entity path; "
                 + "execution plans must be created by the OperationPlanner");
@@ -1276,7 +1316,7 @@ public final class Executor {
                 targets.removeIf(target -> target.get(IntrospectionFields.TYPENAME) instanceof String typename
                     && !step.entityTypes().contains(typename));
             }
-            return new RequirementReader(step.possibleTypes())
+            return direct ? targets : new RequirementReader(step.possibleTypes())
                 .filterContextsForRequirements(targets, step.requirements());
         }
     }
