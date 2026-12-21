@@ -81,8 +81,13 @@ public final class ResponseWriter {
     private final JsonBuffer data;
     private static final int STRING_CACHE_SIZE = 256;
 
-    private final String[] cachedStrings = new String[STRING_CACHE_SIZE];
-    private final byte[][] cachedBytes = new byte[STRING_CACHE_SIZE][];
+    // Subgraph strings usually pass through as RawString, requiring no UTF-8 cache.
+    private @Nullable StringCache stringCache;
+
+    private static final class StringCache {
+        final String[] keys = new String[STRING_CACHE_SIZE];
+        final byte[][] bytes = new byte[STRING_CACHE_SIZE][];
+    }
     /** The path to the value being written: field names, or null for a list index (in {@link #indices}). */
     private String[] path = new String[16];
     /** List indices of the path, not boxed: the path is only needed for an error. */
@@ -336,15 +341,18 @@ public final class ResponseWriter {
      * several positions of the response shares its values (the executor fetches it once).
      */
     private void writeString(String string) {
+        if (stringCache == null) {
+            stringCache = new StringCache();
+        }
         int slot = System.identityHashCode(string) & (STRING_CACHE_SIZE - 1);
-        if (cachedStrings[slot] == string) {
-            data.write(cachedBytes[slot]);
+        if (stringCache.keys[slot] == string) {
+            data.write(stringCache.bytes[slot]);
             return;
         }
         int start = data.position();
         data.writeString(string);
-        cachedStrings[slot] = string;
-        cachedBytes[slot] = data.copy(start);
+        stringCache.keys[slot] = string;
+        stringCache.bytes[slot] = data.copy(start);
     }
 
     private void push(String field) {
