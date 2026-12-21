@@ -1039,9 +1039,7 @@ public final class Executor {
                     nullFieldNames.forEach(fieldName -> context.put(fieldName, null));
                 }
             } else {
-                for (Map<String, Object> context : entityResult.contexts()) {
-                    mergeIntoContext(context, data);
-                }
+                mergeIntoContexts(entityResult.contexts(), data);
             }
         }
     }
@@ -1306,15 +1304,15 @@ public final class Executor {
         }
     }
 
-    /**
-     * Merges data from a lookup result into a context.
-     */
-    private void mergeIntoContext(Map<String, Object> context, Map<String, Object> lookupData) {
+    /** Read each lookup field once for all positions sharing the same entity. */
+    private static void mergeIntoContexts(List<Map<String, Object>> contexts, Map<String, Object> lookupData) {
         for (Object value : lookupData.values()) {
             if (value instanceof Map) {
                 @SuppressWarnings("unchecked")
-                Map<String, Object> innerData = (Map<String, Object>) value;
-                deepMerge(context, innerData);
+                Map<String, Object> inner = (Map<String, Object>) value;
+                for (int i = 0; i < contexts.size(); i++) {
+                    deepMerge(contexts.get(i), inner);
+                }
             }
         }
     }
