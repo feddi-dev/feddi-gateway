@@ -46,10 +46,16 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
             return -1;
         }
         String[] keys = this.keys;
+        // Most response fields and plan keys are interned. Delay hashing until a reference misses.
+        for (int i = 0; i < size; i++) {
+            if (keys[i] == string) {
+                return i;
+            }
+        }
         int hash = string.hashCode();
         for (int i = 0; i < size; i++) {
             String candidate = keys[i];
-            if (candidate == string || candidate.hashCode() == hash && candidate.equals(string)) {
+            if (candidate.hashCode() == hash && candidate.equals(string)) {
                 return i;
             }
         }
