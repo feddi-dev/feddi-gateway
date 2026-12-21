@@ -749,8 +749,10 @@ public final class Executor {
                 ExecutionStep member = steps.get(memberIndex);
                 List<Map<String, Object>> parentContexts = selectParentContexts(member, ctx);
                 var requirements = LOOKUP_REQUIREMENTS.get(member);
+                CompactMap scratch = null;
                 for (Map<String, Object> context : parentContexts) {
-                    var stepVariables = requirements.variables(context, operationVariables);
+                    var stepVariables = requirements.variables(context, operationVariables, scratch);
+                    scratch = stepVariables;
                     if (stepVariables == null) {
                         continue;
                     }
@@ -758,7 +760,12 @@ public final class Executor {
                         skipped.add(new EntityResult(List.of(context), null, null));
                         continue;
                     }
-                    uniqueEntities.computeIfAbsent(stepVariables, UniqueEntity::new).add(context, memberIndex);
+                    var entity = uniqueEntities.computeIfAbsent(stepVariables, UniqueEntity::new);
+                    entity.add(context, memberIndex);
+                    if (entity.variables() == stepVariables) {
+                        // Only duplicate and skipped candidates are safe to reuse.
+                        scratch = null;
+                    }
                 }
             }
             if (ctx.reuseEntities && client.reusesResults() && !uniqueEntities.isEmpty()) {

@@ -269,8 +269,15 @@ final class RequirementReader {
          * propagate nulls. Requirement variables override query variables of the same name.
          */
         @Nullable CompactMap variables(Map<String, Object> context, Map<String, Object> queryVariables) {
-            var result = new CompactMap(queryVariables.size() + bindings.size());
-            if (!queryVariables.isEmpty()) {
+            return variables(context, queryVariables, null);
+        }
+
+        @Nullable CompactMap variables(Map<String, Object> context, Map<String, Object> queryVariables,
+                                       @Nullable CompactMap scratch) {
+            var result = scratch == null ? new CompactMap(queryVariables.size() + bindings.size()) : scratch;
+            // A previous complete binding has every key, including the query variables. Only the
+            // requirement slots need replacing. Incomplete reads are discarded.
+            if (scratch == null && !queryVariables.isEmpty()) {
                 result.putAll(queryVariables);
             }
             for (int i = 0; i < bindings.size(); i++) {
@@ -287,10 +294,12 @@ final class RequirementReader {
                     }
                     value = extractFromSelectedValue(context, binding.selection());
                 }
-                if (queryVariables.isEmpty()) {
-                    result.append(binding.variable(), value);
-                } else {
+                if (!queryVariables.isEmpty()) {
                     result.put(binding.variable(), value);
+                } else if (scratch != null) {
+                    result.setValueAt(i, value);
+                } else {
+                    result.append(binding.variable(), value);
                 }
             }
             return result;
