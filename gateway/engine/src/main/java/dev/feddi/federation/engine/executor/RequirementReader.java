@@ -250,64 +250,66 @@ final class RequirementReader {
         return result;
     }
 
-    List<Map<String, Object>> filterContextsForRequirements(List<Map<String, Object>> contexts,
-                                                                     Map<String, SelectedValue> requirements) {
-        if (contexts == null || contexts.isEmpty()) {
-            return List.of();
-        }
-        if (requirements.isEmpty()) {
-            return contexts;
-        }
-
-        List<Map<String, Object>> result = new ArrayList<>(contexts.size());
-        String[] sources = plainPathSources(requirements);
-        for (Map<String, Object> context : contexts) {
-            if (sources != null ? containsAll(context, sources) : contextCanProvideRequirements(context, requirements)) {
-                result.add(context);
-            }
-        }
-        return result;
+    Lookup bind(Map<String, SelectedValue> requirements) {
+        return new Lookup(requirements);
     }
 
-    /**
-     * The first field of each requirement if every requirement is one path without type conditions (keys, mostly):
-     * a context can provide them if it has these fields. Null otherwise.
-     */
-    private static String @Nullable [] plainPathSources(Map<String, SelectedValue> requirements) {
-        String[] sources = new String[requirements.size()];
-        int i = 0;
-        for (SelectedValue value : requirements.values()) {
-            if (value.alternatives().size() != 1 || !(value.alternatives().get(0) instanceof Path path)
-                || path.hasInitialTypeCondition() || path.segments().isEmpty()) {
-                return null;
-            }
-            sources[i++] = path.segments().get(0).fieldName();
+    /** A lookup reads the same requirements from every entity on its path. */
+    final class Lookup {
+        private final List<Binding> bindings;
+
+        private Lookup(Map<String, SelectedValue> requirements) {
+            bindings = requirements.entrySet().stream()
+                .map(entry -> new Binding(entry.getKey(), entry.getValue(), directField(entry.getValue())))
+                .toList();
         }
-        return sources;
+
+        /**
+         * A missing source excludes the entity. A present null must reach the executor so it can
+         * propagate nulls. Requirement variables override query variables of the same name.
+         */
+        @Nullable CompactMap variables(Map<String, Object> context, Map<String, Object> queryVariables) {
+            var result = new CompactMap(queryVariables.size() + bindings.size());
+            if (!queryVariables.isEmpty()) {
+                result.putAll(queryVariables);
+            }
+            for (int i = 0; i < bindings.size(); i++) {
+                var binding = bindings.get(i);
+                Object value;
+                if (binding.field() != null) {
+                    value = context.get(binding.field());
+                    if (value == null && !context.containsKey(binding.field())) {
+                        return null;
+                    }
+                } else {
+                    if (!contextCanProvideSelectedValue(context, binding.selection())) {
+                        return null;
+                    }
+                    value = extractFromSelectedValue(context, binding.selection());
+                }
+                if (queryVariables.isEmpty()) {
+                    result.append(binding.variable(), value);
+                } else {
+                    result.put(binding.variable(), value);
+                }
+            }
+            return result;
+        }
     }
 
-    private static boolean containsAll(Map<String, Object> context, String[] fields) {
-        for (String field : fields) {
-            if (!context.containsKey(field)) {
-                return false;
-            }
-        }
-        return true;
+    private record Binding(String variable, SelectedValue selection, @Nullable String field) {
     }
 
-    /**
-     * Checks whether a context has the source fields for every requirement.
-     * Null values count as present so downstream steps can still write nulls for
-     * fields that cannot be resolved after a null lookup.
-     */
-    private boolean contextCanProvideRequirements(Map<String, Object> context,
-                                                   Map<String, SelectedValue> requirements) {
-        for (SelectedValue selectedValue : requirements.values()) {
-            if (!contextCanProvideSelectedValue(context, selectedValue)) {
-                return false;
+    private static @Nullable String directField(SelectedValue selection) {
+        var alternatives = selection.alternatives();
+        if (alternatives.size() == 1 && alternatives.getFirst() instanceof Path path
+            && !path.hasInitialTypeCondition() && path.segments().size() == 1) {
+            var segment = path.segments().getFirst();
+            if (segment.typeCondition() == null) {
+                return segment.fieldName().intern();
             }
         }
-        return true;
+        return null;
     }
 
     private boolean contextCanProvideSelectedValue(Map<String, Object> context, SelectedValue selectedValue) {

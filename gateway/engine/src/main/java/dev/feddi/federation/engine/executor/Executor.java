@@ -725,6 +725,9 @@ public final class Executor {
                           List<Mono<ExecutionResult>> reusedResults, List<EntityResult> skipped) {
     }
 
+    private static final IdentityCache<ExecutionStep, RequirementReader.Lookup> LOOKUP_REQUIREMENTS =
+        new IdentityCache<>(step -> new RequirementReader(step.possibleTypes()).bind(step.requirements()));
+
     /** Collects the entities of steps that send the same operation; null if there is nothing to do. */
     private @Nullable Lookup prepare(List<ExecutionStep> steps, SubgraphClient client, ExecutionContext ctx,
                                      Map<String, Object> queryVariables) {
@@ -745,14 +748,12 @@ public final class Executor {
             for (int memberIndex = 0; memberIndex < steps.size(); memberIndex++) {
                 ExecutionStep member = steps.get(memberIndex);
                 List<Map<String, Object>> parentContexts = selectParentContexts(member, ctx);
-                RequirementReader reader = new RequirementReader(member.possibleTypes());
+                var requirements = LOOKUP_REQUIREMENTS.get(member);
                 for (Map<String, Object> context : parentContexts) {
-                    // Start with filtered query variables, then overlay requirement variables
-                    // Requirement variables take precedence since they're entity-specific
-                    Map<String, Object> stepVariables =
-                        new CompactMap(operationVariables.size() + member.requirements().size());
-                    stepVariables.putAll(operationVariables);
-                    reader.putVariables(member.requirements(), context, stepVariables);
+                    var stepVariables = requirements.variables(context, operationVariables);
+                    if (stepVariables == null) {
+                        continue;
+                    }
                     if (lacksAny(requiredVariables, stepVariables)) {
                         skipped.add(new EntityResult(List.of(context), null, null));
                         continue;
@@ -1276,8 +1277,7 @@ public final class Executor {
                 targets.removeIf(target -> target.get(IntrospectionFields.TYPENAME) instanceof String typename
                     && !step.entityTypes().contains(typename));
             }
-            return new RequirementReader(step.possibleTypes())
-                .filterContextsForRequirements(targets, step.requirements());
+            return targets;
         }
     }
 
