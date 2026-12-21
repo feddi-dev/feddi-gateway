@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
+import static dev.feddi.federation.engine.benchmark.BenchmarkQuery.HEAVY_QUERY;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -31,68 +32,6 @@ import static org.assertj.core.api.Assertions.assertThat;
  * {@link #MAX_SUBGRAPH_CALLS} is lowered as optimizations land.
  */
 class BenchmarkHeavyQueryTest {
-
-    /** The exact query sent by the benchmark (k6/k6.js). */
-    static final String HEAVY_QUERY = """
-        fragment User on User {
-          id
-          username
-          name
-        }
-
-        fragment Review on Review {
-          id
-          body
-        }
-
-        fragment Product on Product {
-          inStock
-          name
-          price
-          shippingEstimate
-          upc
-          weight
-        }
-
-        query TestQuery {
-          users {
-            ...User
-            reviews {
-              ...Review
-              product {
-                ...Product
-                reviews {
-                  ...Review
-                  author {
-                    ...User
-                    reviews {
-                      ...Review
-                      product {
-                        ...Product
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-          topProducts {
-            ...Product
-            reviews {
-              ...Review
-              author {
-                ...User
-                reviews {
-                  ...Review
-                  product {
-                    ...Product
-                  }
-                }
-              }
-            }
-          }
-        }
-        """;
 
     /**
      * Upper bound on subgraph calls for one heavy query, per batching mode. Baseline before

@@ -74,10 +74,10 @@ class BatchingExecutionTest {
 
     @Test
     void lookupsToOneSubgraphInTheSameRoundAreOneRequestInAliasMode() {
-        var run = execute(BenchmarkHeavyQueryTest.HEAVY_QUERY, new BatchingOptions(Mode.ALIAS, 64),
+        var run = execute(BenchmarkQuery.HEAVY_QUERY, new BatchingOptions(Mode.ALIAS, 64),
             UnaryOperator.identity());
 
-        assertMatchesMonolith(BenchmarkHeavyQueryTest.HEAVY_QUERY, run.result());
+        assertMatchesMonolith(BenchmarkQuery.HEAVY_QUERY, run.result());
         // The reviews of users and of products: one aliased operation instead of two requests
         assertThat(run.clients().get(BenchmarkSubgraphs.REVIEWS).calls()).singleElement()
             .satisfies(call -> assertThat(call.operation()).contains("user(").contains("product("));
@@ -85,10 +85,10 @@ class BatchingExecutionTest {
 
     @Test
     void mergedLookupsAboveTheMaxBatchSizeAreSentOnTheirOwn() {
-        var run = execute(BenchmarkHeavyQueryTest.HEAVY_QUERY, new BatchingOptions(Mode.ALIAS, 2),
+        var run = execute(BenchmarkQuery.HEAVY_QUERY, new BatchingOptions(Mode.ALIAS, 2),
             UnaryOperator.identity());
 
-        assertMatchesMonolith(BenchmarkHeavyQueryTest.HEAVY_QUERY, run.result());
+        assertMatchesMonolith(BenchmarkQuery.HEAVY_QUERY, run.result());
         assertThat(run.clients().get(BenchmarkSubgraphs.REVIEWS).calls()).hasSizeGreaterThan(2)
             .noneSatisfy(call -> assertThat(call.operation()).contains("user(").contains("product("));
     }
@@ -107,10 +107,10 @@ class BatchingExecutionTest {
 
     @Test
     void onlyLookupsToSubgraphsInAliasModeAreMerged() {
-        var run = execute(BenchmarkHeavyQueryTest.HEAVY_QUERY, new BatchingOptions(Mode.NONE, 64),
+        var run = execute(BenchmarkQuery.HEAVY_QUERY, new BatchingOptions(Mode.NONE, 64),
             client -> new AliasModeClient(client));
 
-        assertMatchesMonolith(BenchmarkHeavyQueryTest.HEAVY_QUERY, run.result());
+        assertMatchesMonolith(BenchmarkQuery.HEAVY_QUERY, run.result());
         assertThat(run.clients().get(BenchmarkSubgraphs.REVIEWS).calls()).singleElement();
     }
 
@@ -127,16 +127,16 @@ class BatchingExecutionTest {
 
     @Test
     void variableBatchesKeepOneRequestPerLookup() {
-        var run = execute(BenchmarkHeavyQueryTest.HEAVY_QUERY, new BatchingOptions(Mode.VARIABLES, 64),
+        var run = execute(BenchmarkQuery.HEAVY_QUERY, new BatchingOptions(Mode.VARIABLES, 64),
             UnaryOperator.identity());
 
-        assertMatchesMonolith(BenchmarkHeavyQueryTest.HEAVY_QUERY, run.result());
+        assertMatchesMonolith(BenchmarkQuery.HEAVY_QUERY, run.result());
         assertThat(run.clients().get(BenchmarkSubgraphs.REVIEWS).calls()).hasSize(2);
     }
 
     @Test
     void failedMergedRequestIsReportedOncePerLookup() {
-        var run = execute(BenchmarkHeavyQueryTest.HEAVY_QUERY, new BatchingOptions(Mode.ALIAS, 64),
+        var run = execute(BenchmarkQuery.HEAVY_QUERY, new BatchingOptions(Mode.ALIAS, 64),
             client -> new FailingClient(client.batching()));
 
         assertThat(run.result().getErrors()).hasSize(2)

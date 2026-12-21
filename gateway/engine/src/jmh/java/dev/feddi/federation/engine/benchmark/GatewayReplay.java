@@ -48,7 +48,7 @@ public class GatewayReplay {
     @Setup
     public void setup() throws Exception {
         String text = switch (workload) {
-            case "HEAVY" -> BenchmarkHeavyQueryTest.HEAVY_QUERY;
+            case "HEAVY" -> BenchmarkQuery.HEAVY_QUERY;
             case "PRODUCTS" -> "{ topProducts { upc name price weight inStock shippingEstimate reviews { id body } } }";
             case "USERS" -> "{ users { id username name } }";
             default -> throw new IllegalArgumentException(workload);
