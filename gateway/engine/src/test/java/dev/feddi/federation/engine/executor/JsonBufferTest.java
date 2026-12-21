@@ -40,7 +40,7 @@ class JsonBufferTest {
 
     @Test
     void writesIntegersLikeJackson() throws Exception {
-        for (long number : new long[] {0, 7, -7, 10, 99, 100, -100, 123456789, Integer.MAX_VALUE, Integer.MIN_VALUE,
+        for (long number : new long[] {0, 7, -7, 10, 99, 100, -100, 999, 1000, 123456789, Integer.MAX_VALUE, Integer.MIN_VALUE,
             Long.MAX_VALUE, Long.MIN_VALUE}) {
             assertThat(written(number)).isEqualTo(JSON.writeValueAsString(number));
         }

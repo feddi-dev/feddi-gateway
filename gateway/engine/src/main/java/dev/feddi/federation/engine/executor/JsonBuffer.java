@@ -18,6 +18,14 @@ final class JsonBuffer {
     private static final byte[] FALSE = {'f', 'a', 'l', 's', 'e'};
     private static final byte[] HEX = "0123456789ABCDEF".getBytes(StandardCharsets.US_ASCII);
 
+    private static final byte[][] SMALL_INTEGERS = new byte[1000][];
+
+    static {
+        for (int i = 0; i < SMALL_INTEGERS.length; i++) {
+            SMALL_INTEGERS[i] = Integer.toString(i).getBytes(StandardCharsets.US_ASCII);
+        }
+    }
+
     private byte[] bytes;
     private int size;
 
@@ -226,6 +234,10 @@ final class JsonBuffer {
 
     /** Writes an integer's digits straight into the buffer, without a String. */
     void writeLong(long number) {
+        if (number >= 0 && number < SMALL_INTEGERS.length) {
+            write(SMALL_INTEGERS[(int) number]);
+            return;
+        }
         if (number == Long.MIN_VALUE) {
             writeAscii(Long.toString(number));
             return;
