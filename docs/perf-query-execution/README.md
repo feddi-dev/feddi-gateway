@@ -8,6 +8,8 @@ Grouped entity merges improved median constant throughput by 1.1% in three runs 
 paging reduced peak RSS from 2,281 to 1,335 MiB in the final constant comparison. See the report for
 all three workloads, discarded experiments and measurement limits.
 
+[Follow-up experiment plan](15-execution-experiments.md) from merged PR #142.
+
 ## Earlier milestones
 
 | | |
