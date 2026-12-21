@@ -60,6 +60,9 @@ final class ResultCopies {
      */
     @SuppressWarnings("unchecked")
     static <T> T deepCopy(T value) {
+        if (value instanceof CompactMap compact && leavesOnly(compact)) {
+            return (T) compact.shareLeaf();
+        }
         if (value instanceof Map<?, ?> map) {
             CompactMap copy = new CompactMap(map.size());
             map.forEach((k, v) -> copy.append((String) k, deepCopy(v)));
