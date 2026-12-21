@@ -237,12 +237,15 @@ final class AliasBatch {
     /** Splits the result of a {@linkplain #combine combined} batch: one list of entity results per part. */
     List<List<ExecutionResult>> splitParts(ExecutionResult result) {
         Map<String, Object> data = result.getData();
-        List<List<GraphQLError>> errorsByCopy = new ArrayList<>(copies);
-        for (int i = 0; i < copies; i++) {
-            errorsByCopy.add(new ArrayList<>());
-        }
-        for (GraphQLError error : result.getErrors()) {
-            assignError(error, errorsByCopy);
+        List<List<GraphQLError>> errorsByCopy = List.of();
+        if (!result.getErrors().isEmpty()) {
+            errorsByCopy = new ArrayList<>(copies);
+            for (int i = 0; i < copies; i++) {
+                errorsByCopy.add(new ArrayList<>());
+            }
+            for (GraphQLError error : result.getErrors()) {
+                assignError(error, errorsByCopy);
+            }
         }
 
         List<List<ExecutionResult>> parts = new ArrayList<>(layouts.size());
@@ -251,13 +254,15 @@ final class AliasBatch {
             for (int i = layout.offset(); i < layout.offset() + layout.size(); i++) {
                 ExecutionResultImpl.Builder builder = ExecutionResultImpl.newExecutionResult();
                 if (data != null) {
-                    Map<String, Object> entityData = new LinkedHashMap<>();
+                    Map<String, Object> entityData = new CompactMap(layout.rootKeys().size());
                     for (String key : layout.rootKeys()) {
                         entityData.put(key, data.get(PREFIX + i + "_" + key));
                     }
                     builder.data(entityData);
                 }
-                builder.errors(errorsByCopy.get(i));
+                if (!errorsByCopy.isEmpty()) {
+                    builder.errors(errorsByCopy.get(i));
+                }
                 results.add(builder.build());
             }
             parts.add(results);
