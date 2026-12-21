@@ -207,7 +207,21 @@ public final class JsonTreeReader {
 
     /** Moves past a string starting at the quote at {@code pos}. */
     private void skipString() throws IOException {
-        int at = VECTOR_ENABLED ? VectorScan.skip(in, pos + 1) : skipWords(in, pos + 1);
+        int at = pos + 1;
+        byte[] in = this.in;
+        if (VECTOR_ENABLED) {
+            at = VectorScan.skip(in, at);
+        } else {
+            // Eight bytes at a time while none is a quote, a backslash or a control character (SWAR)
+            int last = in.length - Long.BYTES;
+            while (at <= last) {
+                long word = (long) LONGS.get(in, at);
+                if (hasZeroByte(word ^ QUOTES) || hasZeroByte(word ^ BACKSLASHES) || hasControl(word)) {
+                    break;
+                }
+                at += Long.BYTES;
+            }
+        }
         while (true) {
             byte b = in[at];
             if (b == '"') {
@@ -242,19 +256,6 @@ public final class JsonTreeReader {
             }
             return at;
         }
-    }
-
-    private static int skipWords(byte[] in, int at) {
-        // Eight bytes at a time while none is a quote, a backslash or a control character (SWAR)
-        int last = in.length - Long.BYTES;
-        while (at <= last) {
-            long word = (long) LONGS.get(in, at);
-            if (hasZeroByte(word ^ QUOTES) || hasZeroByte(word ^ BACKSLASHES) || hasControl(word)) {
-                break;
-            }
-            at += Long.BYTES;
-        }
-        return at;
     }
 
     private static final long ONES = 0x0101010101010101L;
