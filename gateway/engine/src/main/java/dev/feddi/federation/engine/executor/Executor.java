@@ -754,7 +754,7 @@ public final class Executor {
                     stepVariables.putAll(operationVariables);
                     reader.putVariables(member.requirements(), context, stepVariables);
                     if (lacksAny(requiredVariables, stepVariables)) {
-                        skipped.add(new EntityResult(context, null));
+                        skipped.add(new EntityResult(List.of(context), null, null));
                         continue;
                     }
                     uniqueEntities.computeIfAbsent(stepVariables, UniqueEntity::new).add(context, memberIndex);
@@ -897,7 +897,7 @@ public final class Executor {
             List<EntityResult> entityResults = new ArrayList<>();
             for (int i = 0; i < batch.size(); i++) {
                 batch.get(i).shareResult(list.get(i));
-                entityResults.addAll(fanOut(batch.get(i), list.get(i)));
+                fanOut(batch.get(i), list.get(i), entityResults, true);
             }
             return entityResults;
         }).onErrorResume(e -> {
@@ -906,8 +906,8 @@ public final class Executor {
             }
             List<EntityResult> failed = new ArrayList<>();
             for (UniqueEntity entity : batch) {
-                for (Map<String, Object> context : entity.positions()) {
-                    failed.add(new EntityResult(context, null, failed.isEmpty() ? e : null));
+                for (Positions group : entity.groups()) {
+                    failed.add(new EntityResult(group.contexts(), null, failed.isEmpty() ? e : null));
                 }
             }
             return Mono.just(failed);
@@ -975,7 +975,7 @@ public final class Executor {
                     wrapper.put(wrapperPath.get(i), data);
                     data = wrapper;
                 }
-                results.addAll(fanOut(entity, ExecutionResultImpl.newExecutionResult().data(data).build()));
+                fanOut(entity, ExecutionResultImpl.newExecutionResult().data(data).build(), results, true);
                 if (uniqueEntities.isEmpty()) {
                     return;
                 }
@@ -1005,8 +1005,8 @@ public final class Executor {
                 }
                 List<EntityResult> failed = new ArrayList<>();
                 for (UniqueEntity entity : batch) {
-                    for (Map<String, Object> context : entity.positions()) {
-                        failed.add(new EntityResult(context, null, failed.isEmpty() ? e : null));
+                    for (Positions group : entity.groups()) {
+                        failed.add(new EntityResult(group.contexts(), null, failed.isEmpty() ? e : null));
                     }
                 }
                 return Mono.just(failed);
@@ -1014,7 +1014,7 @@ public final class Executor {
     }
 
     /**
-     * Merges one entity's lookup result into its position in the response: the lookup's data, or null for the
+     * Merges one entity's lookup result into its positions in the response: the lookup's data, or null for the
      * step's fields when the entity was skipped, its lookup returned null (e.g. {@code {bookByUpc: null}}) or its
      * request failed. The subgraph's errors and the failure go into {@code stepResult}.
      */
@@ -1034,9 +1034,13 @@ public final class Executor {
         // nested objects)
         synchronized (ctx) {
             if (data == null || hasNullValue(data)) {
-                nullFieldNames.forEach(fieldName -> entityResult.context().put(fieldName, null));
+                for (Map<String, Object> context : entityResult.contexts()) {
+                    nullFieldNames.forEach(fieldName -> context.put(fieldName, null));
+                }
             } else {
-                mergeIntoContext(entityResult.context(), data);
+                for (Map<String, Object> context : entityResult.contexts()) {
+                    mergeIntoContext(context, data);
+                }
             }
         }
     }
@@ -1455,20 +1459,23 @@ public final class Executor {
         void addError(GraphQLError error) { this.errors.add(error); }
     }
 
-    /**
-     * An entity to fetch once: the variables of its lookup and every position where it appears.
-     */
-    private record UniqueEntity(Map<String, Object> variables, List<Map<String, Object>> positions,
-                                List<Integer> steps, Sinks.One<ExecutionResult>[] shared) {
+    /** Positions on one step's path share the same lookup result, including later merges. */
+    private record Positions(int step, List<Map<String, Object>> contexts) {
+    }
+
+    private record UniqueEntity(Map<String, Object> variables, List<Positions> groups,
+                                Sinks.One<ExecutionResult>[] shared) {
         @SuppressWarnings("unchecked")
         UniqueEntity(Map<String, Object> variables) {
-            this(variables, new ArrayList<>(), new ArrayList<>(), new Sinks.One[1]);
+            this(variables, new ArrayList<>(1), new Sinks.One[1]);
         }
 
-        /** Adds a position, of the step with this index in a group of steps that run together. */
         void add(Map<String, Object> context, int step) {
-            positions.add(context);
-            steps.add(step);
+            // prepare visits all positions of a member before moving on to the next.
+            if (groups.isEmpty() || groups.getLast().step() != step) {
+                groups.add(new Positions(step, new ArrayList<>()));
+            }
+            groups.getLast().contexts().add(context);
         }
 
         /** Hands this entity's result to other steps of the execution that need the same entity. */
@@ -1534,67 +1541,43 @@ public final class Executor {
                 throw new ExecutionException("Subgraph returned " + list.size() + " results for a batch of "
                     + batch.size());
             }
-            int positions = 0;
-            for (UniqueEntity entity : batch) {
-                positions += entity.positions().size();
-            }
-            List<EntityResult> entityResults = new ArrayList<>(positions);
+            List<EntityResult> entityResults = new ArrayList<>(batch.size());
             for (int i = 0; i < batch.size(); i++) {
                 batch.get(i).shareResult(list.get(i));
-                entityResults.addAll(fanOut(batch.get(i), list.get(i)));
+                fanOut(batch.get(i), list.get(i), entityResults, true);
             }
             return entityResults;
         });
     }
 
     /**
-     * Distributes one subgraph result to every position of a deduplicated entity. Errors are
-     * reported once, with the first position.
-     *
-     * <p>The positions of one step share the result's data: they all lie on the step's entity path, so every
-     * later step merges the same fields into all of them. Positions of other steps that ran together with it lie
-     * on other paths, where later steps may merge other fields: each of those steps gets its own copy. (See also
-     * {@link SharedCallSubgraphClient}, which copies for the same reason.)
+     * Report errors once on the fetching step. Other paths need their own mutable data because
+     * later steps may merge different fields into them. All positions on one path share a result.
      */
-    private static List<EntityResult> fanOut(UniqueEntity entity, ExecutionResult result) {
-        List<Map<String, Object>> contexts = entity.positions();
-        List<EntityResult> results = new ArrayList<>(contexts.size());
-        results.add(new EntityResult(contexts.get(0), result));
-        if (contexts.size() > 1) {
-            int firstStep = entity.steps().get(0);
-            ExecutionResult withoutErrors = ExecutionResultImpl.newExecutionResult().data(result.getData()).build();
-            Map<Integer, ExecutionResult> copies = null;
-            for (int i = 1; i < contexts.size(); i++) {
-                int step = entity.steps().get(i);
-                ExecutionResult shared = withoutErrors;
-                if (step != firstStep) {
-                    if (copies == null) {
-                        copies = new HashMap<>();
-                    }
-                    shared = copies.computeIfAbsent(step, s -> ExecutionResultImpl.newExecutionResult()
-                        .data(ResultCopies.forMerge(result.getData())).build());
-                }
-                results.add(new EntityResult(contexts.get(i), shared));
-            }
+    private static void fanOut(UniqueEntity entity, ExecutionResult result, List<EntityResult> results,
+                               boolean fetchedHere) {
+        for (int i = 0; i < entity.groups().size(); i++) {
+            ExecutionResult shared = fetchedHere && i == 0 ? result : ExecutionResultImpl.newExecutionResult()
+                .data(ResultCopies.forMerge(result.getData())).build();
+            results.add(new EntityResult(entity.groups().get(i).contexts(), shared, null));
         }
-        return results;
     }
 
     /** An entity looked up by a step of an execution: the operation, its subgraph and the lookup's variables. */
     private record EntityKey(String subgraph, String operation, Map<String, Object> variables) {
     }
 
-    /**
-     * The results of entities that other steps of the execution fetch: every position gets a copy, as it lies on
-     * another response path than the fetching step's (subgraph errors were reported by that step). If that fetch
-     * failed, the positions get null fields.
-     */
+    /** A failed fetch nulls every position. The fetching step already reported the error. */
     private static Mono<List<EntityResult>> reuse(List<UniqueEntity> entities, List<Mono<ExecutionResult>> results) {
         return Flux.range(0, entities.size())
             .flatMap(i -> results.get(i)
-                .map(result -> copies(entities.get(i), result))
-                .onErrorResume(e -> Mono.just(entities.get(i).positions().stream()
-                    .map(context -> new EntityResult(context, null)).toList())))
+                .map(result -> {
+                    List<EntityResult> copies = new ArrayList<>(entities.get(i).groups().size());
+                    fanOut(entities.get(i), result, copies, false);
+                    return copies;
+                })
+                .onErrorResume(e -> Mono.just(entities.get(i).groups().stream()
+                    .map(group -> new EntityResult(group.contexts(), null, null)).toList())))
             .collectList()
             .map(lists -> {
                 List<EntityResult> all = new ArrayList<>();
@@ -1603,28 +1586,7 @@ public final class Executor {
             });
     }
 
-    /** One copy of the result per step that the entity's positions belong to. */
-    private static List<EntityResult> copies(UniqueEntity entity, ExecutionResult result) {
-        List<EntityResult> results = new ArrayList<>(entity.positions().size());
-        Map<Integer, ExecutionResult> copies = new HashMap<>();
-        for (int i = 0; i < entity.positions().size(); i++) {
-            ExecutionResult copy = copies.computeIfAbsent(entity.steps().get(i), step ->
-                ExecutionResultImpl.newExecutionResult().data(ResultCopies.forMerge(result.getData())).build());
-            results.add(new EntityResult(entity.positions().get(i), copy));
-        }
-        return results;
-    }
-
-    /**
-     * Result from a single entity execution in a repeated step.
-     * @param context the entity context that was used for this execution
-     * @param result the execution result, or null if skipped/failed
-     * @param error optional error if the execution failed (e.g., timeout)
-     */
-    private record EntityResult(Map<String, Object> context, ExecutionResult result, Throwable error) {
-        EntityResult(Map<String, Object> context, ExecutionResult result) {
-            this(context, result, null);
-        }
+    private record EntityResult(List<Map<String, Object>> contexts, ExecutionResult result, Throwable error) {
     }
 
     /**
