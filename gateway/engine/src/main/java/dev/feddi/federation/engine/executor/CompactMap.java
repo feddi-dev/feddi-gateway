@@ -15,26 +15,48 @@ import java.util.Set;
 import java.util.function.BiConsumer;
 
 /**
- * An insertion-ordered map of string keys for response objects: alternating keys and values in one array, looked up by a scan
+ * An insertion-ordered map of string keys for response objects: three inline pairs and an overflow array, looked up by a scan
  * that compares references and hash codes before {@code equals}. GraphQL objects have few fields and their keys come
  * from interned field names, so this is faster and much smaller than a {@code LinkedHashMap}. Null keys are not
  * supported; null values are.
  */
 public final class CompactMap extends AbstractMap<String, @Nullable Object> {
 
-    private @Nullable Object[] entries;
+    private static final int INLINE = 3;
+    private static final Object[] EMPTY = {};
+    private String firstKey;
+    private String secondKey;
+    private String thirdKey;
+    private @Nullable Object firstValue;
+    private @Nullable Object secondValue;
+    private @Nullable Object thirdValue;
+    private @Nullable Object[] overflow;
     private int size;
 
     public CompactMap() {
-        this(4);
+        this(INLINE);
     }
 
     public CompactMap(int capacity) {
-        entries = new Object[Math.multiplyExact(2, Math.max(1, capacity))];
+        overflow = capacity <= INLINE ? EMPTY : new Object[Math.multiplyExact(2, capacity - INLINE)];
     }
 
     private String keyAt(int index) {
-        return (String) entries[2 * index];
+        return switch (index) {
+            case 0 -> firstKey;
+            case 1 -> secondKey;
+            case 2 -> thirdKey;
+            default -> (String) overflow[2 * (index - INLINE)];
+        };
+    }
+
+    private void setKeyAt(int index, String key) {
+        switch (index) {
+            case 0 -> firstKey = key;
+            case 1 -> secondKey = key;
+            case 2 -> thirdKey = key;
+            default -> overflow[2 * (index - INLINE)] = key;
+        }
     }
 
     /** A copy of a map, in its iteration order. */
@@ -70,12 +92,22 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
 
     /** The value at an index found with {@link #indexOf(String, int)}. */
     @Nullable Object valueAt(int index) {
-        return entries[2 * index + 1];
+        return switch (index) {
+            case 0 -> firstValue;
+            case 1 -> secondValue;
+            case 2 -> thirdValue;
+            default -> overflow[2 * (index - INLINE) + 1];
+        };
     }
 
     /** Replaces the value at an index found with {@link #indexOf(String, int)}. */
     void setValueAt(int index, @Nullable Object value) {
-        entries[2 * index + 1] = value;
+        switch (index) {
+            case 0 -> firstValue = value;
+            case 1 -> secondValue = value;
+            case 2 -> thirdValue = value;
+            default -> overflow[2 * (index - INLINE) + 1] = value;
+        }
     }
 
     /**
@@ -83,10 +115,10 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
      * distinct, such as a parsed JSON object.
      */
     void append(String key, @Nullable Object value) {
-        if (2 * size == entries.length) {
-            entries = Arrays.copyOf(entries, Math.multiplyExact(2, entries.length));
+        if (2 * (size - INLINE) == overflow.length) {
+            overflow = Arrays.copyOf(overflow, Math.max(8, Math.multiplyExact(2, overflow.length)));
         }
-        entries[2 * size] = key;
+        setKeyAt(size, key);
         setValueAt(size, value);
         size++;
     }
@@ -132,17 +164,20 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
     }
 
     private void removeAt(int index) {
-        int moved = size - index - 1;
-        System.arraycopy(entries, 2 * (index + 1), entries, 2 * index, 2 * moved);
+        for (int i = index + 1; i < size; i++) {
+            setKeyAt(i - 1, keyAt(i));
+            setValueAt(i - 1, valueAt(i));
+        }
         size--;
-        entries[2 * size] = null;
+        setKeyAt(size, null);
         setValueAt(size, null);
     }
 
     @Override
     public void clear() {
-        Arrays.fill(entries, 0, 2 * size, null);
-        size = 0;
+        while (size > 0) {
+            removeAt(size - 1);
+        }
     }
 
     @Override
