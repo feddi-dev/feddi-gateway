@@ -15,24 +15,26 @@ import java.util.Set;
 import java.util.function.BiConsumer;
 
 /**
- * An insertion-ordered map of string keys for response objects: keys and values in two arrays, looked up by a scan
+ * An insertion-ordered map of string keys for response objects: alternating keys and values in one array, looked up by a scan
  * that compares references and hash codes before {@code equals}. GraphQL objects have few fields and their keys come
  * from interned field names, so this is faster and much smaller than a {@code LinkedHashMap}. Null keys are not
  * supported; null values are.
  */
 public final class CompactMap extends AbstractMap<String, @Nullable Object> {
 
-    private String[] keys;
-    private @Nullable Object[] values;
+    private @Nullable Object[] entries;
     private int size;
 
     public CompactMap() {
-        this(8);
+        this(4);
     }
 
     public CompactMap(int capacity) {
-        keys = new String[Math.max(1, capacity)];
-        values = new Object[keys.length];
+        entries = new Object[Math.multiplyExact(2, Math.max(1, capacity))];
+    }
+
+    private String keyAt(int index) {
+        return (String) entries[2 * index];
     }
 
     /** A copy of a map, in its iteration order. */
@@ -45,10 +47,9 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
         if (!(key instanceof String string)) {
             return -1;
         }
-        String[] keys = this.keys;
         int hash = string.hashCode();
         for (int i = 0; i < size; i++) {
-            String candidate = keys[i];
+            String candidate = keyAt(i);
             if (candidate == string || candidate.hashCode() == hash && candidate.equals(string)) {
                 return i;
             }
@@ -61,7 +62,7 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
      * which a writer asks for them. -1 if the map has no such key.
      */
     int indexOf(String key, int hint) {
-        if (hint < size && keys[hint] == key) {
+        if (hint < size && keyAt(hint) == key) {
             return hint;
         }
         return indexOf(key);
@@ -69,12 +70,12 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
 
     /** The value at an index found with {@link #indexOf(String, int)}. */
     @Nullable Object valueAt(int index) {
-        return values[index];
+        return entries[2 * index + 1];
     }
 
     /** Replaces the value at an index found with {@link #indexOf(String, int)}. */
     void setValueAt(int index, @Nullable Object value) {
-        values[index] = value;
+        entries[2 * index + 1] = value;
     }
 
     /**
@@ -82,12 +83,11 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
      * distinct, such as a parsed JSON object.
      */
     void append(String key, @Nullable Object value) {
-        if (size == keys.length) {
-            keys = Arrays.copyOf(keys, size * 2);
-            values = Arrays.copyOf(values, size * 2);
+        if (2 * size == entries.length) {
+            entries = Arrays.copyOf(entries, Math.multiplyExact(2, entries.length));
         }
-        keys[size] = key;
-        values[size] = value;
+        entries[2 * size] = key;
+        setValueAt(size, value);
         size++;
     }
 
@@ -104,15 +104,15 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
     @Override
     public @Nullable Object get(@Nullable Object key) {
         int index = indexOf(key);
-        return index < 0 ? null : values[index];
+        return index < 0 ? null : valueAt(index);
     }
 
     @Override
     public @Nullable Object put(String key, @Nullable Object value) {
         int index = indexOf(key);
         if (index >= 0) {
-            Object previous = values[index];
-            values[index] = value;
+            Object previous = valueAt(index);
+            setValueAt(index, value);
             return previous;
         }
         Objects.requireNonNull(key, "map keys cannot be null");
@@ -126,31 +126,29 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
         if (index < 0) {
             return null;
         }
-        Object previous = values[index];
+        Object previous = valueAt(index);
         removeAt(index);
         return previous;
     }
 
     private void removeAt(int index) {
         int moved = size - index - 1;
-        System.arraycopy(keys, index + 1, keys, index, moved);
-        System.arraycopy(values, index + 1, values, index, moved);
+        System.arraycopy(entries, 2 * (index + 1), entries, 2 * index, 2 * moved);
         size--;
-        keys[size] = null;
-        values[size] = null;
+        entries[2 * size] = null;
+        setValueAt(size, null);
     }
 
     @Override
     public void clear() {
-        Arrays.fill(keys, 0, size, null);
-        Arrays.fill(values, 0, size, null);
+        Arrays.fill(entries, 0, 2 * size, null);
         size = 0;
     }
 
     @Override
     public void forEach(BiConsumer<? super String, ? super @Nullable Object> action) {
         for (int i = 0; i < size; i++) {
-            action.accept(keys[i], values[i]);
+            action.accept(keyAt(i), valueAt(i));
         }
     }
 
@@ -158,7 +156,7 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
     public int hashCode() {
         int hash = 0;
         for (int i = 0; i < size; i++) {
-            hash += keys[i].hashCode() ^ Objects.hashCode(values[i]);
+            hash += keyAt(i).hashCode() ^ Objects.hashCode(valueAt(i));
         }
         return hash;
     }
@@ -172,9 +170,9 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
             return false;
         }
         for (int i = 0; i < size; i++) {
-            Object value = values[i];
-            Object otherValue = map.get(keys[i]);
-            if (!Objects.equals(value, otherValue) || otherValue == null && !map.containsKey(keys[i])) {
+            Object value = valueAt(i);
+            Object otherValue = map.get(keyAt(i));
+            if (!Objects.equals(value, otherValue) || otherValue == null && !map.containsKey(keyAt(i))) {
                 return false;
             }
         }
@@ -199,7 +197,7 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
                         if (next >= size) {
                             throw new NoSuchElementException();
                         }
-                        return values[next++];
+                        return valueAt(next++);
                     }
                 };
             }
@@ -264,18 +262,18 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
 
         @Override
         public String getKey() {
-            return keys[index];
+            return keyAt(index);
         }
 
         @Override
         public @Nullable Object getValue() {
-            return values[index];
+            return valueAt(index);
         }
 
         @Override
         public @Nullable Object setValue(@Nullable Object value) {
-            Object previous = values[index];
-            values[index] = value;
+            Object previous = valueAt(index);
+            setValueAt(index, value);
             return previous;
         }
 
