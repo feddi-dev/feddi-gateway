@@ -16,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * Reads a step's requirements (FieldSelectionMaps) from response data: whether an object can provide them, and
@@ -250,23 +251,11 @@ final class RequirementReader {
         return result;
     }
 
-    List<Map<String, Object>> filterContextsForRequirements(List<Map<String, Object>> contexts,
-                                                                     Map<String, SelectedValue> requirements) {
-        if (contexts == null || contexts.isEmpty()) {
-            return List.of();
-        }
-        if (requirements.isEmpty()) {
-            return contexts;
-        }
-
-        List<Map<String, Object>> result = new ArrayList<>(contexts.size());
+    /** Compile the test once for a step and apply it while walking the response. */
+    Predicate<Map<String, Object>> eligibleContexts(Map<String, SelectedValue> requirements) {
         String[] sources = plainPathSources(requirements);
-        for (Map<String, Object> context : contexts) {
-            if (sources != null ? containsAll(context, sources) : contextCanProvideRequirements(context, requirements)) {
-                result.add(context);
-            }
-        }
-        return result;
+        return sources != null ? context -> containsAll(context, sources)
+            : context -> contextCanProvideRequirements(context, requirements);
     }
 
     /**

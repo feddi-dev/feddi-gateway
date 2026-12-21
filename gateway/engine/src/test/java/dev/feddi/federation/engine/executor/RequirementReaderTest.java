@@ -23,7 +23,7 @@ class RequirementReaderTest {
     void keepsContextsWithOneOfTheAlternatives() throws Exception {
         var requirements = Map.of("key", FieldSelectionMapParser.parseFieldSelectionMap("id | sku"));
 
-        assertThat(READER.filterContextsForRequirements(CONTEXTS, requirements))
+        assertThat(CONTEXTS.stream().filter(READER.eligibleContexts(requirements)))
             .containsExactly(CONTEXTS.get(0), CONTEXTS.get(1));
     }
 
@@ -33,14 +33,12 @@ class RequirementReaderTest {
             "key", FieldSelectionMapParser.parseFieldSelectionMap("id | sku"),
             "size", FieldSelectionMapParser.parseFieldSelectionMap("dimension.size | name"));
 
-        assertThat(READER.filterContextsForRequirements(CONTEXTS, requirements)).isEmpty();
-        assertThat(READER.filterContextsForRequirements(List.of(Map.of("id", "1", "name", "n")), requirements))
-            .hasSize(1);
+        assertThat(CONTEXTS.stream().filter(READER.eligibleContexts(requirements))).isEmpty();
+        assertThat(READER.eligibleContexts(requirements).test(Map.of("id", "1", "name", "n"))).isTrue();
     }
 
     @Test
-    void noContextsOrNoRequirements() throws Exception {
-        assertThat(READER.filterContextsForRequirements(List.of(), Map.of())).isEmpty();
-        assertThat(READER.filterContextsForRequirements(CONTEXTS, Map.of())).isEqualTo(CONTEXTS);
+    void noRequirementsAcceptsEveryObject() {
+        assertThat(CONTEXTS.stream().filter(READER.eligibleContexts(Map.of())).toList()).isEqualTo(CONTEXTS);
     }
 }
