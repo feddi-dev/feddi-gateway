@@ -1,4 +1,5 @@
 [versions]
+jmh = "1.37"
 graphql-java = "0.0.0-2026-12-16T22-54-32-9822bec"
 reactor = "3.9.0"
 antlr = "4.13.2"
@@ -17,6 +18,8 @@ okhttp-mockwebserver = "5.5.1"
 jspecify = "1.0.1"
 
 [libraries]
+jmh-core = { module = "org.openjdk.jmh:jmh-core", version.ref = "jmh" }
+jmh-generator = { module = "org.openjdk.jmh:jmh-generator-annprocess", version.ref = "jmh" }
 graphql-java = { module = "com.graphql-java:graphql-java", version.ref = "graphql-java" }
 slf4j-api = { module = "org.slf4j:slf4j-api", version.ref = "slf4j" }
 reactor-core = { module = "io.projectreactor:reactor-core", version.ref = "reactor" }

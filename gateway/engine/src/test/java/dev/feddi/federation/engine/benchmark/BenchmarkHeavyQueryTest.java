@@ -6,14 +6,8 @@ import dev.feddi.federation.engine.executor.ResponseShape;
 import dev.feddi.federation.engine.executor.ResponseWriter;
 import dev.feddi.federation.engine.executor.SubgraphClient;
 import dev.feddi.federation.engine.planner.ExecutionPlan;
-import dev.feddi.federation.engine.planner.OperationPlanner;
-import dev.feddi.federation.engine.query.Operation;
-import dev.feddi.federation.engine.query.OperationNormalizer;
-import dev.feddi.federation.engine.testcase.SchemaDefinition;
-import dev.feddi.federation.engine.testcase.TestCaseLoader;
 import graphql.ExecutionResult;
 import graphql.language.OperationDefinition;
-import graphql.parser.Parser;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -110,18 +104,14 @@ class BenchmarkHeavyQueryTest {
         BatchingOptions.Mode.ALIAS, 8,
         BatchingOptions.Mode.VARIABLES, 8);
 
-    private static SchemaDefinition schema;
     private static ExecutionPlan plan;
     private static ResponseShape shape;
 
     @BeforeAll
     static void planHeavyQuery() throws Exception {
-        schema = new TestCaseLoader().loadSchemaFromClasspath("schemas/benchmark_heavy_query/schema.yaml");
-        var normalizer = OperationNormalizer.builder(schema.supergraphSchema())
-            .inlineFragments(true).deduplicateFields(true).sortSelections(false).build();
-        shape = ResponseShape.compile(schema.supergraphSchema(), normalizer.normalize(Parser.parse(HEAVY_QUERY))
-            .getDefinitionsOfType(OperationDefinition.class).get(0));
-        plan = new OperationPlanner(schema.graph()).plan(Operation.parse(HEAVY_QUERY, normalizer));
+        var query = BenchmarkQuery.prepare(HEAVY_QUERY);
+        plan = query.plan();
+        shape = query.shape();
     }
 
     @ParameterizedTest

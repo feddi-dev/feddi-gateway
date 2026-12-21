@@ -64,3 +64,26 @@ tasks.named('test') {
     systemProperty 'randomGraph.features', project.findProperty('randomGraphFeatures') ?: ''
     systemProperty 'randomGraph.writeFixture', project.findProperty('randomGraphWriteFixture') ?: ''
 }
+
+// Reuse the executable subgraph fixtures without adding JMH to the engine runtime.
+sourceSets {
+    jmh {
+        compileClasspath += sourceSets.test.runtimeClasspath
+        runtimeClasspath += sourceSets.test.runtimeClasspath
+    }
+}
+
+dependencies {
+    jmhImplementation libs.jmh.core
+    jmhAnnotationProcessor libs.jmh.generator
+}
+
+tasks.named('checkstyleJmh') {
+    source = fileTree('src/jmh/java')
+}
+
+tasks.register('jmh', JavaExec) {
+    group = 'benchmark'
+    classpath = sourceSets.jmh.runtimeClasspath
+    mainClass = 'org.openjdk.jmh.Main'
+}
