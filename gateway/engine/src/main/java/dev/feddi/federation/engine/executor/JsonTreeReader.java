@@ -33,6 +33,7 @@ public final class JsonTreeReader {
     }
 
     private final byte[] in;
+    private final CompactMap.@Nullable Arena arena;
     private int pos;
     private Object[] stack = new Object[64];
     private int stackSize;
@@ -40,6 +41,7 @@ public final class JsonTreeReader {
 
     private JsonTreeReader(byte[] in) {
         this.in = in;
+        arena = in.length >= 2048 ? new CompactMap.Arena() : null;
     }
 
     /**
@@ -137,7 +139,7 @@ public final class JsonTreeReader {
 
     private CompactMap readObject() throws IOException {
         pos++;
-        CompactMap object = new CompactMap();
+        CompactMap object = arena == null ? new CompactMap() : arena.allocate();
         skipWhitespace();
         if (in[pos] == '}') {
             pos++;

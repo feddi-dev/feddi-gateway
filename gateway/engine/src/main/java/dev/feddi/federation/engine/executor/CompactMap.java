@@ -25,6 +25,36 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
     private String[] keys;
     private @Nullable Object[] values;
     private int size;
+    private int offset;
+    private int capacity;
+
+    /** Small pages owned by one parsed response. No pooling across requests or event loops. */
+    static final class Arena {
+        private static final int WIDTH = 8;
+        private static final int PAGE = WIDTH * 16;
+        private String[] keys = new String[PAGE];
+        private Object[] values = new Object[PAGE];
+        private int next;
+
+        CompactMap allocate() {
+            if (next == PAGE) {
+                keys = new String[PAGE];
+                values = new Object[PAGE];
+                next = 0;
+            }
+            CompactMap map = new CompactMap(keys, values, next, WIDTH);
+            next += WIDTH;
+            return map;
+        }
+    }
+
+    private CompactMap(String[] keys, Object[] values, int offset, int capacity) {
+        this.keys = keys;
+        this.values = values;
+        this.offset = offset;
+        this.capacity = capacity;
+    }
+
 
     public CompactMap() {
         this(8);
@@ -33,6 +63,7 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
     public CompactMap(int capacity) {
         keys = new String[Math.max(1, capacity)];
         values = new Object[keys.length];
+        this.capacity = keys.length;
     }
 
     /** A copy of a map, in its iteration order. */
@@ -48,7 +79,7 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
         String[] keys = this.keys;
         int hash = string.hashCode();
         for (int i = 0; i < size; i++) {
-            String candidate = keys[i];
+            String candidate = keys[offset + i];
             if (candidate == string || candidate.hashCode() == hash && candidate.equals(string)) {
                 return i;
             }
@@ -61,7 +92,7 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
      * which a writer asks for them. -1 if the map has no such key.
      */
     int indexOf(String key, int hint) {
-        if (hint < size && keys[hint] == key) {
+        if (hint < size && keys[offset + hint] == key) {
             return hint;
         }
         return indexOf(key);
@@ -69,12 +100,12 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
 
     /** The value at an index found with {@link #indexOf(String, int)}. */
     @Nullable Object valueAt(int index) {
-        return values[index];
+        return values[offset + index];
     }
 
     /** Replaces the value at an index found with {@link #indexOf(String, int)}. */
     void setValueAt(int index, @Nullable Object value) {
-        values[index] = value;
+        values[offset + index] = value;
     }
 
     /**
@@ -82,12 +113,19 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
      * distinct, such as a parsed JSON object.
      */
     void append(String key, @Nullable Object value) {
-        if (size == keys.length) {
-            keys = Arrays.copyOf(keys, size * 2);
-            values = Arrays.copyOf(values, size * 2);
+        if (size == capacity) {
+            // Detach a growing object without copying references from the adjacent slice.
+            capacity = size * 2;
+            String[] grownKeys = new String[capacity];
+            Object[] grownValues = new Object[capacity];
+            System.arraycopy(keys, offset, grownKeys, 0, size);
+            System.arraycopy(values, offset, grownValues, 0, size);
+            keys = grownKeys;
+            values = grownValues;
+            offset = 0;
         }
-        keys[size] = key;
-        values[size] = value;
+        keys[offset + size] = key;
+        values[offset + size] = value;
         size++;
     }
 
@@ -104,15 +142,15 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
     @Override
     public @Nullable Object get(@Nullable Object key) {
         int index = indexOf(key);
-        return index < 0 ? null : values[index];
+        return index < 0 ? null : values[offset + index];
     }
 
     @Override
     public @Nullable Object put(String key, @Nullable Object value) {
         int index = indexOf(key);
         if (index >= 0) {
-            Object previous = values[index];
-            values[index] = value;
+            Object previous = values[offset + index];
+            values[offset + index] = value;
             return previous;
         }
         Objects.requireNonNull(key, "map keys cannot be null");
@@ -126,31 +164,31 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
         if (index < 0) {
             return null;
         }
-        Object previous = values[index];
+        Object previous = values[offset + index];
         removeAt(index);
         return previous;
     }
 
     private void removeAt(int index) {
         int moved = size - index - 1;
-        System.arraycopy(keys, index + 1, keys, index, moved);
-        System.arraycopy(values, index + 1, values, index, moved);
+        System.arraycopy(keys, offset + index + 1, keys, offset + index, moved);
+        System.arraycopy(values, offset + index + 1, values, offset + index, moved);
         size--;
-        keys[size] = null;
-        values[size] = null;
+        keys[offset + size] = null;
+        values[offset + size] = null;
     }
 
     @Override
     public void clear() {
-        Arrays.fill(keys, 0, size, null);
-        Arrays.fill(values, 0, size, null);
+        Arrays.fill(keys, offset, offset + size, null);
+        Arrays.fill(values, offset, offset + size, null);
         size = 0;
     }
 
     @Override
     public void forEach(BiConsumer<? super String, ? super @Nullable Object> action) {
         for (int i = 0; i < size; i++) {
-            action.accept(keys[i], values[i]);
+            action.accept(keys[offset + i], values[offset + i]);
         }
     }
 
@@ -158,7 +196,7 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
     public int hashCode() {
         int hash = 0;
         for (int i = 0; i < size; i++) {
-            hash += keys[i].hashCode() ^ Objects.hashCode(values[i]);
+            hash += keys[offset + i].hashCode() ^ Objects.hashCode(values[offset + i]);
         }
         return hash;
     }
@@ -172,9 +210,9 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
             return false;
         }
         for (int i = 0; i < size; i++) {
-            Object value = values[i];
-            Object otherValue = map.get(keys[i]);
-            if (!Objects.equals(value, otherValue) || otherValue == null && !map.containsKey(keys[i])) {
+            Object value = values[offset + i];
+            Object otherValue = map.get(keys[offset + i]);
+            if (!Objects.equals(value, otherValue) || otherValue == null && !map.containsKey(keys[offset + i])) {
                 return false;
             }
         }
@@ -199,7 +237,7 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
                         if (next >= size) {
                             throw new NoSuchElementException();
                         }
-                        return values[next++];
+                        return values[offset + next++];
                     }
                 };
             }
@@ -264,18 +302,18 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
 
         @Override
         public String getKey() {
-            return keys[index];
+            return keys[offset + index];
         }
 
         @Override
         public @Nullable Object getValue() {
-            return values[index];
+            return values[offset + index];
         }
 
         @Override
         public @Nullable Object setValue(@Nullable Object value) {
-            Object previous = values[index];
-            values[index] = value;
+            Object previous = values[offset + index];
+            values[offset + index] = value;
             return previous;
         }
 

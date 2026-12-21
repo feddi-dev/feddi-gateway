@@ -12,6 +12,30 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class CompactMapTest {
 
     @Test
+    void objectSlicesStayIndependentAcrossPagesAndGrowth() {
+        var arena = new CompactMap.Arena();
+        var before = arena.allocate();
+        var middle = arena.allocate();
+        var after = arena.allocate();
+        before.put("a", "left");
+        after.put("a", "right");
+        middle.put("a", "old");
+        middle.put("b", 2);
+        middle.remove("a");
+        assertThat(middle.values()).containsExactly(2);
+        middle.entrySet().iterator().next().setValue(3);
+        assertThat(middle.get("b")).isEqualTo(3);
+        middle.clear();
+        for (int i = 0; i < 64; i++) {
+            middle.put("k" + i, i);
+            arena.allocate().put("a", i);
+        }
+        assertThat(middle).hasSize(64).containsEntry("k0", 0).containsEntry("k63", 63);
+        assertThat(before).hasSize(1).containsEntry("a", "left");
+        assertThat(after).hasSize(1).containsEntry("a", "right");
+    }
+
+    @Test
     void behavesLikeAnInsertionOrderedMap() {
         CompactMap map = new CompactMap(1);
         Map<String, Object> expected = new LinkedHashMap<>();
