@@ -4,6 +4,11 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    groups:
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
     cooldown:
       default-days: 7
 
@@ -11,13 +16,28 @@ updates:
     directory: "/gateway"
     schedule:
       interval: "weekly"
+    groups:
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
     cooldown:
       default-days: 7
+    ignore:
+      # Maven Central lists a stray 2023 branch build (230521-nf-execution) as
+      # graphql-java's latest release; its version sorts above everything else.
+      - dependency-name: "com.graphql-java:graphql-java"
+        versions: ["230521-nf-execution"]
 
   - package-ecosystem: "gradle"
     directory: "/e2e-tests"
     schedule:
       interval: "weekly"
+    groups:
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
     cooldown:
       default-days: 7
 
@@ -25,6 +45,11 @@ updates:
     directory: "/e2e-tests/docker/subgraphs/products"
     schedule:
       interval: "weekly"
+    groups:
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
     cooldown:
       default-days: 7
       semver-major-days: 14
@@ -33,6 +58,11 @@ updates:
     directory: "/e2e-tests/docker/subgraphs/reviews"
     schedule:
       interval: "weekly"
+    groups:
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
     cooldown:
       default-days: 7
       semver-major-days: 14
@@ -41,6 +71,11 @@ updates:
     directory: "/gateway/app"
     schedule:
       interval: "weekly"
+    groups:
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
     cooldown:
       default-days: 7
 
@@ -48,6 +83,11 @@ updates:
     directory: "/e2e-tests/docker/feddi-gateway"
     schedule:
       interval: "weekly"
+    groups:
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
     cooldown:
       default-days: 7
 
@@ -55,6 +95,11 @@ updates:
     directory: "/e2e-tests/docker/subgraphs/products"
     schedule:
       interval: "weekly"
+    groups:
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
     cooldown:
       default-days: 7
 
@@ -62,6 +107,11 @@ updates:
     directory: "/e2e-tests/docker/subgraphs/reviews"
     schedule:
       interval: "weekly"
+    groups:
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
     cooldown:
       default-days: 7
 
@@ -69,6 +119,11 @@ updates:
     directory: "/e2e-tests/docker"
     schedule:
       interval: "weekly"
+    groups:
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
     cooldown:
       default-days: 7
 
@@ -76,6 +131,11 @@ updates:
     directory: "/tools/planner-compare"
     schedule:
       interval: "weekly"
+    groups:
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
     cooldown:
       default-days: 7
       semver-major-days: 14
@@ -84,6 +144,11 @@ updates:
     directory: "/tools/planner-compare/fusion-gateway"
     schedule:
       interval: "weekly"
+    groups:
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
     cooldown:
       default-days: 7
 
@@ -91,5 +156,10 @@ updates:
     directory: "/tools/planner-compare/fusion-gateway"
     schedule:
       interval: "weekly"
+    groups:
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
     cooldown:
       default-days: 7

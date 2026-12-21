@@ -22,8 +22,8 @@ It works best overall when used together with the feddi Platform. For full docum
 ### Test Results
 | Suite | Tests | Passed | Failed | Errors | Skipped |
 |:------|------:|-------:|-------:|-------:|--------:|
-| Gateway engine | 1838 | 1837 | - | - | 1 |
-| Gateway app unit | 120 | 120 | - | - | - |
+| Gateway engine | 1846 | 1845 | - | - | 1 |
+| Gateway app unit | 122 | 122 | - | - | - |
 | Gateway app integration | 362 | 362 | - | - | - |
 | E2E tests | 35 | 35 | - | - | - |
 
@@ -34,14 +34,14 @@ It works best overall when used together with the feddi Platform. For full docum
 | Composition errors | 85 |
 | Planning | 157 |
 | Execution | 217 |
-| Engine other | 1336 |
+| Engine other | 1344 |
 
 ### Code Coverage
 | Metric | Coverage | Covered / Total |
 |:-------|---------:|----------------:|
-| Line | 90.2% | 9921/11001 |
-| Branch | 81.8% | 5184/6334 |
-| Method | 90.1% | 1834/2035 |
+| Line | 90.3% | 10099/11181 |
+| Branch | 82.1% | 5272/6424 |
+| Method | 90.3% | 1872/2073 |
 <!-- test-results-end -->
 
 ## Requirements
@@ -131,7 +131,8 @@ In a separate terminal, upload your subgraph definitions from the repository roo
 
 ```bash
 curl -X POST http://localhost:9091/admin/upload \
-  -F file=@subgraphs.zip
+  -H 'Content-Type: application/zip' \
+  --data-binary @subgraphs.zip
 ```
 
 Your federated graph is now available at `POST http://localhost:8080/graphql`. Make sure the subgraph servers are running at the configured URLs before sending queries.
@@ -188,7 +189,7 @@ The feddi Gateway itself recognizes the namespace and forwards its configuration
 
 ### feddi Gateway Definition Uploads
 
-The default runtime source accepts feddi Gateway definitions through `POST /admin/upload` as multipart form data with a `file` part containing a ZIP archive. The response is sent once the upload is active: `200` when the new definition is active, `400` with an `error` message when it was rejected (invalid ZIP, composition error, or a subgraph configured with `batching: variables` that does not support it); the active definition is then kept. `409` means another upload is still being activated.
+The default runtime source accepts feddi Gateway definitions through `POST /admin/upload` as the raw request body, a ZIP archive (not multipart form data: `curl -F` is rejected with `No valid subgraphs found in zip`, use `--data-binary`). The response is sent once the upload is active: `200` when the new definition is active, `400` with an `error` message when it was rejected (invalid ZIP, composition error, or a subgraph configured with `batching: variables` that does not support it); the active definition is then kept. `409` means another upload is still being activated.
 
 If an extension-provided `FeddiGatewayDefinitionSource` is installed and active, ZIP uploads are disabled.
 
@@ -225,6 +226,9 @@ feddi Gateway-level ZIP config keys in the optional root `config.yaml` or `confi
 | `connectTimeoutMs` | long | `5000` | How long to wait for a connection to a subgraph, in milliseconds |
 | `maxIdleTimeMs` | long | `4000` | How long a connection to a subgraph may stay unused before the gateway closes it, in milliseconds. Keep it below the subgraphs' (or their load balancers') idle timeout, e.g. Node.js closes idle connections after 5 seconds, an AWS ALB after 60 |
 | `maxConnections` | int | 256 | Most connections to one subgraph address per event loop (each event loop has pools of its own) |
+
+The gateway runs two Netty event loops per core (at least 4); set the system property `reactor.netty.ioWorkerCount` to
+change it. A request and its subgraph calls run on one event loop.
 
 Per-subgraph keys in each required `config.yaml` or `config.yml`:
 
@@ -265,7 +269,9 @@ The distribution launcher script supports these environment variables:
 | `JAVA_OPTS`               | Extra JVM options appended to the launch command                                   |
 | `FEDDI_GATEWAY_JVM_OPTS`  | JVM options that replace the launcher's defaults (e.g. another garbage collector)  |
 
-The launcher requires Java 25 or later.
+The launcher requires Java 25 or later. By default, it configures a 2 GiB heap and lets the JVM touch pages on demand.
+Resident memory can grow with load. To pre-touch the heap at startup and avoid first-touch page faults during requests,
+append `-XX:+AlwaysPreTouch` to `JAVA_OPTS`.
 
 ## Repository Layout
 

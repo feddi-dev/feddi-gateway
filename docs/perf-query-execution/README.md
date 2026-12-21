@@ -1,18 +1,20 @@
 # Query execution performance
 
-Working notes for the `perf/query-execution` branch. The goal is to make feddi produce correct results in the
-[ChilliCream graphql-gateway-benchmarks](https://github.com/ChilliCream/graphql-gateway-benchmarks)
-and come close to the leading gateways in throughput.
+## Latest results
 
-All work stays on this branch until it is finished. Andi then reviews it before it is merged into `main`.
+[December 2026 experiments against Fusion 16.8.2 Native AOT](14-fusion-16-8.md) · [PR #142](https://github.com/feddi-dev/feddi-gateway/pull/142)
 
-## Status
+Grouped entity merges improved median constant throughput by 1.1% in three runs per build. On-demand heap
+paging reduced peak RSS from 2,281 to 1,335 MiB in the final constant comparison. See the report for
+all three workloads, discarded experiments and measurement limits.
+
+## Earlier milestones
 
 | | |
 |---|---|
 | Branch | `perf/query-execution` (from `main` @ `912aeb5`) |
-| Current step | 7 CPU (done: 5 Spring e2e, 0 tests, 1 plan cache, 2 entity dedup, 3a shared calls, 4 batching, 7.1 JSONL parsing; 8 calls). Step 6 (planner v2) is done on `perf/planner-v2`, waiting for review: all Fusion planner tests green, spec check of composition, refactoring ([11-planner-v2.md](11-planner-v2.md)) |
-| Fusion 16.7 gap (`perf/exp-combined`) | done: subgraph timeout on the event loop, pooled response buffer, per-event-loop subgraph pools, unboxed response path indices (requirement arrays reverted as noise): 0.97 / 0.84 / 0.95 of Fusion (constant / latency / burst); with functional endpoint, compact headers and alias with exact copies 1.03 / 0.89 / 0.99 against Fusion 16.7.3 (`variables` 1.01 / 0.84 / 0.99); against Fusion 16.7.6 with the benchmark's new socket settings 0.92 / 0.84 / 0.96; with two event loops per core and merged alias lookups (`perf/event-loops`) 0.95 / 0.98 / 0.99. Fewer Reactor operators, reading to the JSON end and GraalVM measured and dropped. plain-Netty subgraph client (prototype) brings CPU per request level with Fusion at unchanged throughput. Open: constant (latency per request) ([13-fusion-16-7-gap.md](13-fusion-16-7-gap.md)) |
+| Original work plan | 7 CPU (done: 5 Spring e2e, 0 tests, 1 plan cache, 2 entity dedup, 3a shared calls, 4 batching, 7.1 JSONL parsing; 8 calls). Step 6 (planner v2) is done on `perf/planner-v2`, waiting for review: all Fusion planner tests green, spec check of composition, refactoring ([11-planner-v2.md](11-planner-v2.md)) |
+| Fusion 16.7 gap (`perf/exp-combined`) | done: subgraph timeout on the event loop, pooled response buffer, per-event-loop subgraph pools, unboxed response path indices (requirement arrays reverted as noise): 0.97 / 0.84 / 0.95 of Fusion (constant / latency / burst); with functional endpoint, compact headers and alias with exact copies 1.03 / 0.89 / 0.99 (final run against Fusion 16.7.0; `variables` 1.01 / 0.84 / 0.99). Against Fusion 16.7.6 with the benchmark's new socket settings 0.92 / 0.84 / 0.96; with two event loops per core and merged alias lookups (`perf/event-loops`) 0.95 / 0.98 / 0.99. Fewer Reactor operators, reading to the JSON end and GraalVM measured and dropped. A plain-Netty subgraph client (prototype) brings CPU per request level with Fusion at unchanged throughput. Open: constant (latency per request) ([13-fusion-16-7-gap.md](13-fusion-16-7-gap.md)) |
 | Benchmark result (published, commit `5ff8b61`) | Rust subgraphs: wrong results · .NET subgraphs: ~19 RPS (leaders ~2,400–2,900) · Burst: not run |
 
 ## Files
@@ -32,8 +34,9 @@ All work stays on this branch until it is finished. Andi then reviews it before 
 | [11-planner-v2.md](11-planner-v2.md) | Planner v2: Fusion parity, spec readings and composition changes, release notes, performance, review and open questions |
 | [12-rps.md](12-rps.md) | Request throughput on `perf/rps`: results against ChilliCream's Fusion federation gateway, changes, release notes |
 | [13-fusion-16-7-gap.md](13-fusion-16-7-gap.md) | Fusion 16.7 leads again: what it changed, where feddi's CPU and memory go, plan for the five topics |
+| [14-fusion-16-8.md](14-fusion-16-8.md) | December 2026 AWS comparison, grouped merges, heap settings and follow-up experiments |
 
-## Summary
+## Initial findings before optimization
 
 - feddi makes **one HTTP request per entity** for every lookup step, never removes duplicate entities, and never
   merges identical lookup steps. For the benchmark query that adds up to roughly 500 subgraph calls per request,
