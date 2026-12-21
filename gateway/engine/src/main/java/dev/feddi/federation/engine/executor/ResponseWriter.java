@@ -209,7 +209,7 @@ public final class ResponseWriter {
         CompactMap compact = object instanceof CompactMap map ? map : null;
         // Fields selected for some object types only need the object's type (unknown: written if present)
         String typename = shape.typeDependent ? typename(object) : null;
-        int hint = 0;
+
         for (int i = 0; i < keys.length; i++) {
             GraphQLType type = shape.types[i];
             ResponseShape child = shape.children[i];
@@ -233,12 +233,15 @@ public final class ResponseWriter {
             }
             Object value;
             if (compact != null) {
-                int index = compact.indexOf(keys[i], hint);
+                int slot = shape.slots[i];
+                int index = compact.indexOf(keys[i], slot);
                 if (index < 0) {
                     continue;
                 }
                 value = compact.valueAt(index);
-                hint = index + 1;
+                if (slot != index) {
+                    shape.slots[i] = index;
+                }
             } else {
                 value = object.get(keys[i]);
                 if (value == null && !object.containsKey(keys[i])) {
@@ -247,6 +250,12 @@ public final class ResponseWriter {
             }
             data.write(first ? shape.firstKeyBytes[i] : shape.nextKeyBytes[i]);
             first = false;
+            // A present, non-null scalar cannot trigger null propagation. Avoid building
+            // its path and unwrapping its type. Variants still use their selected type.
+            if (!shape.typeDependent && shape.scalar[i] && value != null) {
+                writeLeaf(value);
+                continue;
+            }
             push(keys[i]);
             boolean valid = type == null ? writeAsIs(value) : writeValue(type, child, value, coordinate);
             depth--;
@@ -321,6 +330,11 @@ public final class ResponseWriter {
         if (type instanceof GraphQLCompositeType && shape != null && value instanceof Map<?, ?> object) {
             return writeObject(shape, object);
         }
+        writeLeaf(value);
+        return true;
+    }
+
+    private void writeLeaf(Object value) {
         if (value instanceof RawString raw) {
             raw.writeTo(data);
         } else if (value instanceof String string) {
@@ -328,7 +342,6 @@ public final class ResponseWriter {
         } else {
             data.writeValue(value);
         }
-        return true;
     }
 
     /**

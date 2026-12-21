@@ -16,7 +16,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class ResponseWriterTest {
 
     private static final GraphQLSchema SCHEMA = SchemaGenerator.createdMockedSchema("""
-        type Query { items: [Item] }
+        type Query { items: [Item] products: [Product] }
         union Item = Product | Review
         type Product { id: ID! name: String owner: User }
         type Review { id: ID! body: String owner: Team }
@@ -53,6 +53,19 @@ class ResponseWriterTest {
         assertThat(json)
             .contains("Cannot return null for non-nullable field User.name.")
             .endsWith("\"data\":{\"items\":[{\"owner\":{\"title\":\"Core\"}},{\"owner\":null}]}}");
+    }
+
+    @Test
+    void reorderedAndMissingKeysStillFollowTheSelectionAndReportNulls() {
+        var operation = Parser.parse("{ products { name id } }")
+            .getDefinitionsOfType(OperationDefinition.class).getFirst();
+        var shape = ResponseShape.compile(SCHEMA, operation);
+        var products = List.of(object("id", "1", "private", "hidden", "name", "A"),
+            object("name", "B", "id", "2"), object("id", "3"), object("id", null));
+        var result = ResponseWriter.write(shape, object("products", products), List.of(), null);
+        assertThat(new String(result.json(), StandardCharsets.UTF_8))
+            .contains("[\"products\",3,\"id\"]")
+            .endsWith("\"data\":{\"products\":[{\"name\":\"A\",\"id\":\"1\"},{\"name\":\"B\",\"id\":\"2\"},{\"id\":\"3\"},null]}}");
     }
 
     private static String write(String query, List<Object> items) {

@@ -9,6 +9,7 @@ import graphql.schema.GraphQLCompositeType;
 import graphql.schema.GraphQLFieldDefinition;
 import graphql.schema.GraphQLFieldsContainer;
 import graphql.schema.GraphQLInterfaceType;
+import graphql.schema.GraphQLList;
 import graphql.schema.GraphQLNamedType;
 import graphql.schema.GraphQLObjectType;
 import graphql.schema.GraphQLSchema;
@@ -39,6 +40,10 @@ import java.util.Set;
 public final class ResponseShape {
 
     final String[] keys;
+    // Subgraph order can differ from selection order after a merge. Each slot is only a hint,
+    // checked against the actual key on every read, so concurrent updates are harmless.
+    final int[] slots;
+    final boolean[] scalar;
     final byte[][] keyBytes;
     /** The keys as {@code ,"key":}, for the fields after the first. */
     final byte[][] nextKeyBytes;
@@ -69,6 +74,8 @@ public final class ResponseShape {
     private ResponseShape(List<Entry> entries, Set<String> possibleTypes) {
         int size = entries.size();
         keys = new String[size];
+        slots = new int[size];
+        scalar = new boolean[size];
         keyBytes = new byte[size][];
         nextKeyBytes = new byte[size][];
         firstKeyBytes = new byte[size][];
@@ -91,6 +98,9 @@ public final class ResponseShape {
             List<Variant> built = entry.variants.values().stream().map(VariantBuilder::build).toList();
             Variant first = built.get(0);
             types[i] = first.type();
+            slots[i] = i;
+            scalar[i] = types[i] != null && first.child() == null
+                && !(GraphQLTypeUtil.unwrapNonNull(types[i]) instanceof GraphQLList);
             coordinates[i] = first.coordinate();
             children[i] = first.child();
             if (built.size() > 1) {
