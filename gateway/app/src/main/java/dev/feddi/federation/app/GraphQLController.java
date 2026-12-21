@@ -36,6 +36,21 @@ import java.util.Map;
  */
 @Component
 public class GraphQLController {
+    // Diagnostic branch only. Keep the last million completions so warmup samples roll off.
+    private final long[] durations = new long[1_000_000];
+    private final java.util.concurrent.atomic.AtomicInteger completed = new java.util.concurrent.atomic.AtomicInteger();
+
+    @jakarta.annotation.PreDestroy
+    void summarizeDurations() {
+        int count = Math.min(completed.get(), durations.length);
+        if (count > 0) {
+            long[] sorted = Arrays.copyOf(durations, count);
+            Arrays.sort(sorted);
+            System.out.printf("EXECUTION_NS n=%d p50=%d p95=%d p999=%d%n", count,
+                sorted[count / 2], sorted[count * 95 / 100], sorted[count * 999 / 1000]);
+        }
+    }
+
 
     private static final Logger log = LoggerFactory.getLogger(GraphQLController.class);
     private static final ObjectMapper JSON = new ObjectMapper()
@@ -123,6 +138,7 @@ public class GraphQLController {
                 Response response = gatewayResult.toJson((bytes, length, errors) ->
                     new Response(copy(bytes, length, buffers), errors));
                 long durationNanos = System.nanoTime() - startNanos;
+                durations[completed.getAndIncrement() % durations.length] = durationNanos;
                 int errorCount = response.errorCount();
 
                 // Extract operationType from the parsed document
