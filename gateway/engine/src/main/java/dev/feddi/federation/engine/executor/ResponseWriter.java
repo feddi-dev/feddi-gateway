@@ -207,6 +207,9 @@ public final class ResponseWriter {
         boolean first = true;
         String[] keys = shape.keys;
         CompactMap compact = object instanceof CompactMap map ? map : null;
+        if (compact != null && RawString.writeObject(data, compact, shape)) {
+            return true;
+        }
         // Fields selected for some object types only need the object's type (unknown: written if present)
         String typename = shape.typeDependent ? typename(object) : null;
 

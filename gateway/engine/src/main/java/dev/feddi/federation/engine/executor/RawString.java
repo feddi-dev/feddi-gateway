@@ -39,6 +39,39 @@ public final class RawString implements CharSequence {
         buffer.write(bytes, start, end - start);
     }
 
+    /**
+     * Copies an entire selected object when every field is a raw string in the same compact JSON
+     * span. Verify every key and byte boundary against the final object, after all merges.
+     */
+    static boolean writeObject(JsonBuffer out, CompactMap object, ResponseShape shape) {
+        int count = shape.keys.length;
+        if (count < 2 || object.size() != count || shape.typeDependent
+            || !(object.valueAt(0) instanceof RawString first)) {
+            return false;
+        }
+        byte[] input = first.bytes;
+        int start = first.start - shape.firstKeyBytes[0].length;
+        if (start < 0) {
+            return false;
+        }
+        int at = start;
+        for (int i = 0; i < count; i++) {
+            byte[] prefix = i == 0 ? shape.firstKeyBytes[i] : shape.nextKeyBytes[i];
+            if (!shape.scalar[i] || object.indexOf(shape.keys[i], i) != i
+                || !(object.valueAt(i) instanceof RawString raw) || raw.bytes != input
+                || raw.start - at != prefix.length
+                || !Arrays.equals(input, at, raw.start, prefix, 0, prefix.length)) {
+                return false;
+            }
+            at = raw.end;
+        }
+        if (at >= input.length || input[at] != '}') {
+            return false;
+        }
+        out.write(input, start, at - start + 1);
+        return true;
+    }
+
     @Override
     public String toString() {
         String value = decoded;

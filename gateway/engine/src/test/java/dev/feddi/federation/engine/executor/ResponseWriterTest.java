@@ -68,6 +68,24 @@ class ResponseWriterTest {
             .endsWith("\"data\":{\"products\":[{\"name\":\"A\",\"id\":\"1\"},{\"name\":\"B\",\"id\":\"2\"},{\"id\":\"3\"},null]}}");
     }
 
+    @Test
+    void copiesOnlyExactWireObjectsAndReadsMergedValues() throws Exception {
+        var operation = Parser.parse("{ products { id name } }")
+            .getDefinitionsOfType(OperationDefinition.class).getFirst();
+        var shape = ResponseShape.compile(SCHEMA, operation);
+        String wire = "{\"id\":\"1\",\"name\":\"a\\\"b\"}";
+        var product = (CompactMap) JsonTreeReader.read(wire.getBytes(StandardCharsets.UTF_8));
+        JsonBuffer buffer = new JsonBuffer(16);
+        assertThat(RawString.writeObject(buffer, product, shape.children[0])).isTrue();
+        assertThat(buffer.toByteArray()).isEqualTo(wire.getBytes(StandardCharsets.UTF_8));
+        var second = (CompactMap) JsonTreeReader.read("{\"name\":\"changed\"}".getBytes(StandardCharsets.UTF_8));
+        product.put("name", second.get("name"));
+        assertThat(RawString.writeObject(buffer, product, shape.children[0])).isFalse();
+        var result = ResponseWriter.write(shape, object("products", List.of(product)), List.of(), null);
+        assertThat(new String(result.json(), StandardCharsets.UTF_8))
+            .isEqualTo("{\"data\":{\"products\":[{\"id\":\"1\",\"name\":\"changed\"}]}}");
+    }
+
     private static String write(String query, List<Object> items) {
         OperationDefinition operation = Parser.parse(query).getDefinitionsOfType(OperationDefinition.class).get(0);
         ResponseWriter.Output output = ResponseWriter.write(ResponseShape.compile(SCHEMA, operation),
