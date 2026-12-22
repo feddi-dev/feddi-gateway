@@ -2,6 +2,10 @@
 
 ## Latest results
 
+[Indexed JSON document](06-progress-log.md#indexed-json-document-december-22-2026)
+reduced heavy-query throughput by 3.07% against PR #145 in one AWS pair.
+Keep the selection-aware parser from #145.
+
 [Selection-aware parsing validation](06-progress-log.md#selection-aware-parsing-validation-december-22-2026)
 measured 2.65% higher heavy-query throughput and 2.99% lower p95 across two AWS pairs.
 Five-product throughput fell 0.36%. The [prototype](06-progress-log.md#selection-aware-response-storage-december-21-2026)

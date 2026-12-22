@@ -220,3 +220,32 @@ main. CPU per request rose 0.29% and p50 rose 0.70%. The p95 difference changed
 direction (+0.50 ms and −0.62 ms), averaging 14.20 vs 14.27 ms. Monitor small
 queries and memory during rollout. These closed-loop measurements do not establish
 latency at a fixed arrival rate. The earlier Fusion run used the prototype.
+
+## Indexed JSON document (December 22, 2026)
+
+Keep PR #145 unchanged. Branch `perf/indexed-json-document` tested page-backed
+field storage for objects matching a selection layout. Untouched strings can be
+written from byte offsets. Reading a string creates a wrapper on demand, and
+mutating a row copies its fields into private storage. Containers still use Java
+maps and lists. This tests one incremental design, leaving the parser and SPI intact.
+
+Engine tests and Checkstyle passed. An instrumented local heavy-query fixture
+matched the monolith byte for byte in NONE, ALIAS and VARIABLES modes. Per query,
+378 strings avoided wrappers, but 200 rows detached out of 410–425 indexed rows.
+Copying those rows and maintaining parallel offset and object arrays may offset
+the savings. The measurements do not isolate either cost.
+
+One AWS pair on the same c6a.8xlarge, benchmark `98a624a`, 50 concurrent users,
+120 seconds measured per build, four k6 threads, four gateway threads and eight
+subgraph threads. All checks passed with zero HTTP failures or dropped iterations.
+
+| Run | Build | Requests/s | p50 ms | p95 ms | Estimated gateway CPU ms/request | Peak RSS MiB |
+|---|---|---:|---:|---:|---:|---:|
+| 20261222-185407 | #145 `4447a95` | 6,584 | 4.46 | 20.62 | 0.5936 | 1,333 |
+| 20261222-190348 | Indexed `7ed80ec` | 6,381 | 4.41 | 21.86 | 0.6151 | 1,301 |
+
+Throughput fell 3.07%, estimated CPU per request rose 3.62% and p95 rose 6.04%.
+Median latency fell 0.97%. Stopped after one pair because throughput and CPU
+both worsened. Run order and host variation remain possible influences. Small
+queries were untested. A follow-up would need to address row copying during
+merges before spending more AWS time on this approach.
