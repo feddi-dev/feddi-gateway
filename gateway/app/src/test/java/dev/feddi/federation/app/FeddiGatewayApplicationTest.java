@@ -3,8 +3,22 @@ package dev.feddi.federation.app;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
+import static org.assertj.core.api.Assertions.assertThatNoException;
 
 class FeddiGatewayApplicationTest {
+
+    @Test
+    void testRuntimeLoadsVectorModule() {
+        assertThatNoException().isThrownBy(() -> FeddiGatewayApplication.requireVectorModule(ModuleLayer.boot()));
+    }
+
+    @Test
+    void reportsHowToEnableMissingVectorModule() {
+        assertThatIllegalStateException()
+            .isThrownBy(() -> FeddiGatewayApplication.requireVectorModule(ModuleLayer.empty()))
+            .withMessageContaining("--add-modules=jdk.incubator.vector");
+    }
 
     @Test
     void usesTwoEventLoopsPerCoreAndAtLeastFour() {

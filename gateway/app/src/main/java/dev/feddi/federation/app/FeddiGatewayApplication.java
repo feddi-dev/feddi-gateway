@@ -19,10 +19,14 @@ public class FeddiGatewayApplication {
 
     private static FeddiGatewayConfigFile gatewayConfig;
 
-    public static void main(String[] args) {
-        if (ModuleLayer.boot().findModule("jdk.incubator.vector").isEmpty()) {
+    static void requireVectorModule(ModuleLayer layer) {
+        if (layer.findModule("jdk.incubator.vector").isEmpty()) {
             throw new IllegalStateException("Start the gateway with --add-modules=jdk.incubator.vector before -jar");
         }
+    }
+
+    public static void main(String[] args) {
+        requireVectorModule(ModuleLayer.boot());
 
         // Log version before loading configuration
         String version = "dev";
