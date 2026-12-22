@@ -25,6 +25,81 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
     private String[] keys;
     private @Nullable Object[] values;
     private int size;
+    private @Nullable Layout layout;
+
+    /** A verified, ordered set of response keys. Never stores response data. */
+    static final class Layout {
+        final String[] keys;
+        // Keep one bounded merge transition. Different orders and overlapping fields use deepMerge.
+        private volatile @Nullable Layout extension;
+
+        Layout(String[] keys) {
+            this.keys = keys;
+        }
+
+        private @Nullable Layout extend(CompactMap source) {
+            Layout known = extension;
+            int total = keys.length + source.size;
+            if (known != null) {
+                // Copied and reused lookup results may have private keys. Check the actual suffix.
+                return total == known.keys.length
+                    && Arrays.equals(known.keys, keys.length, total, source.keys, 0, source.size) ? known : null;
+            }
+            if (total > 32 || source.size == 0) {
+                return null;
+            }
+            String[] combined = Arrays.copyOf(keys, total);
+            for (int i = 0; i < source.size; i++) {
+                String name = source.keys[i];
+                for (int j = 0; j < keys.length + i; j++) {
+                    if (name.equals(combined[j])) {
+                        return null;
+                    }
+                }
+                combined[keys.length + i] = name;
+            }
+            Layout result = new Layout(combined);
+            extension = result;
+            return result;
+        }
+    }
+
+    CompactMap(Layout layout, Object[] values) {
+        this.layout = layout;
+        this.keys = layout.keys;
+        this.values = values;
+        size = keys.length;
+    }
+
+    @Nullable Layout layout() {
+        return layout;
+    }
+
+    /** Disjoint selections can append their values in wire order without looking up any fields. */
+    boolean appendSelection(CompactMap source) {
+        if (layout == null) {
+            return false;
+        }
+        Layout next = layout.extend(source);
+        if (next == null) {
+            return false;
+        }
+        if (values.length < next.keys.length) {
+            values = Arrays.copyOf(values, Math.max(size * 2, next.keys.length));
+        }
+        System.arraycopy(source.values, 0, values, size, source.size);
+        layout = next;
+        keys = next.keys;
+        size = keys.length;
+        return true;
+    }
+
+    private void detachKeys() {
+        if (layout != null) {
+            keys = Arrays.copyOf(keys, values.length);
+            layout = null;
+        }
+    }
 
     public CompactMap() {
         this(8);
@@ -82,6 +157,7 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
      * distinct, such as a parsed JSON object.
      */
     void append(String key, @Nullable Object value) {
+        detachKeys();
         if (size == keys.length) {
             keys = Arrays.copyOf(keys, size * 2);
             values = Arrays.copyOf(values, size * 2);
@@ -132,6 +208,7 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
     }
 
     private void removeAt(int index) {
+        detachKeys();
         int moved = size - index - 1;
         System.arraycopy(keys, index + 1, keys, index, moved);
         System.arraycopy(values, index + 1, values, index, moved);
@@ -142,6 +219,7 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
 
     @Override
     public void clear() {
+        detachKeys();
         Arrays.fill(keys, 0, size, null);
         Arrays.fill(values, 0, size, null);
         size = 0;

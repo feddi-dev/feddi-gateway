@@ -38,6 +38,27 @@ import java.util.Set;
  */
 public final class ResponseShape {
 
+    // One immutable mapping per selection. A different layout can still use the writer's positional hints.
+    private record Projection(CompactMap.Layout layout, int[] positions) {}
+    private volatile @Nullable Projection projection;
+
+    @Nullable int[] positions(CompactMap object) {
+        CompactMap.Layout layout = object.layout();
+        if (layout == null) {
+            return null;
+        }
+        Projection known = projection;
+        if (known != null) {
+            return known.layout == layout ? known.positions : null;
+        }
+        int[] positions = new int[keys.length];
+        for (int i = 0; i < keys.length; i++) {
+            positions[i] = object.indexOf(keys[i], i);
+        }
+        projection = new Projection(layout, positions);
+        return positions;
+    }
+
     final String[] keys;
     final byte[][] keyBytes;
     /** The keys as {@code ,"key":}, for the fields after the first. */

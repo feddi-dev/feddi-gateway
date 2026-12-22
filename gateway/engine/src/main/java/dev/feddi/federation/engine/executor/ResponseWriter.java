@@ -209,6 +209,7 @@ public final class ResponseWriter {
         CompactMap compact = object instanceof CompactMap map ? map : null;
         // Fields selected for some object types only need the object's type (unknown: written if present)
         String typename = shape.typeDependent ? typename(object) : null;
+        int[] positions = compact == null ? null : shape.positions(compact);
         int hint = 0;
         for (int i = 0; i < keys.length; i++) {
             GraphQLType type = shape.types[i];
@@ -233,7 +234,7 @@ public final class ResponseWriter {
             }
             Object value;
             if (compact != null) {
-                int index = compact.indexOf(keys[i], hint);
+                int index = positions == null ? compact.indexOf(keys[i], hint) : positions[i];
                 if (index < 0) {
                     continue;
                 }
