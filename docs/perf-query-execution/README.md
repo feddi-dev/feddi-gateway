@@ -2,6 +2,10 @@
 
 ## Latest results
 
+[Vector scanning with four k6 threads](18-vector-scanning.md#four-k6-threads-december-21-2026)
+improved mean heavy-query throughput by 3.36% and reduced p95 by 6.32% across two AWS pairs.
+The candidate remains opt-in on `perf/optional-vector`.
+
 [Load generator capacity](19-load-generator.md). Four k6 hardware threads exposed
 6,102 requests/s on main and 6,577 on Fusion 16.8.2 Native AOT. The original two-thread
 allocation limited both gateways. Compare results only within the same profile.

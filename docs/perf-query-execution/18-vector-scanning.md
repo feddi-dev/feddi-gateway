@@ -139,3 +139,31 @@ the vector trials. Test-only commit `17638ac` leaves the measured reader code un
 
 All 29 measurements passed the application checks with no HTTP failures or dropped iterations.
 The instance was terminated and its root volume was verified absent.
+
+## Four k6 threads, December 21, 2026
+
+[Benchmark harness PR #433](https://github.com/feddi-dev/feddi-repo/pull/433) ran the heavy
+constant workload on one staging c6a.8xlarge using benchmark `98a624a` and .NET subgraphs.
+Each measurement used a fresh gateway process, 50 virtual users and 120 seconds of load.
+Four k6 threads, four gateway threads and eight subgraph threads stayed fixed. The two builds
+had identical launcher flags apart from `--add-modules=jdk.incubator.vector` on `9049a27`.
+The scanner is the only production code difference. The rows show execution order with
+December 22 UTC queue times.
+
+| Run | Revision | Requests/s | p50 ms | p95 ms | p99.9 ms | CPU ms/request | k6 CPU | Gateway CPU |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| 005923 | Main `8b3c0c2` | 6,133 | 4.51 | 22.86 | 41.70 | 0.643 | 59.8% | 98.6% |
+| 010902 | Vector `9049a27` | 6,313 | 4.48 | 21.96 | 41.30 | 0.625 | 61.0% | 98.6% |
+| 011717 | Vector `9049a27` | 6,425 | 4.62 | 20.98 | 40.55 | 0.610 | 61.9% | 98.0% |
+| 012610 | Main `8b3c0c2` | 6,190 | 4.41 | 22.97 | 42.21 | 0.637 | 60.8% | 98.5% |
+
+Throughput rose 2.9% in the first pair and 3.8% in reverse order. Across two runs per build,
+mean throughput increased from 6,162 to 6,369 requests/s (+3.36%). Estimated CPU per request
+fell 3.50% and the mean of run p95 values fell 6.32%. Mean p50 increased 2.04% (0.09 ms),
+with different directions across pairs. k6 had spare capacity. All four runs passed response
+and CPU placement checks with no HTTP failures or dropped iterations.
+
+The repeat confirmed the direction of the throughput, CPU and p95 results. We stopped after
+two pairs. Recommend review as an opt-in optimization given the incubator dependency.
+These runs do not establish a new Fusion gap or measure the disabled path, smaller queries
+or burst traffic. The AWS instance and root volume were verified gone.

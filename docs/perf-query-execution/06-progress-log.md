@@ -94,3 +94,9 @@ comparison measured 5,463 vs 5,614 requests/s for Fusion 16.8.2 .NET 11 Native A
 [Four measurements on one AWS host](19-load-generator.md) showed that increasing k6 from
 two to four hardware threads lifted feddi from 5,476 to 6,102 requests/s and Fusion from
 5,636 to 6,577. Use the four-thread profile for future internal throughput comparisons.
+
+## 20. Vector scanning with four k6 threads, December 21, 2026
+
+[Two AWS pairs in opposite order](18-vector-scanning.md#four-k6-threads-december-21-2026).
+Main 6,162 vs optional vector 6,369 requests/s (+3.36%), CPU −3.50%, p95 −6.32%, p50 +2.04%.
+The sign of the p50 change differed between pairs. Recommend opt-in review.
