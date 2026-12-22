@@ -1,9 +1,7 @@
 package dev.feddi.federation.engine.executor;
 
 import dev.feddi.federation.engine.IntrospectionFields;
-import graphql.language.Field;
 import graphql.language.OperationDefinition;
-import graphql.language.SelectionSet;
 import jdk.incubator.vector.ByteVector;
 import org.jspecify.annotations.Nullable;
 
@@ -12,10 +10,7 @@ import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 
 /**
  * Reads JSON into the executor's data structures: objects as {@link CompactMap}s with interned field names, arrays
@@ -36,46 +31,16 @@ public final class JsonTreeReader {
     private record Symbol(byte[] bytes, String name) {
     }
 
-    /** Each prefix includes its opening brace or comma. An unmatched prefix consumes no bytes. */
-    private record Selection(CompactMap.Layout layout, byte[][] prefixes, Selection[] children) {
-        static @Nullable Selection compile(@Nullable SelectionSet set, int depth,
-                                           Map<List<String>, CompactMap.Layout> layouts) {
-            if (set == null || depth >= MAX_DEPTH || set.getSelections().isEmpty() || set.getSelections().size() > 64) {
-                return null;
-            }
-            int count = set.getSelections().size();
-            String[] keys = new String[count];
-            byte[][] prefixes = new byte[count][];
-            Selection[] children = new Selection[count];
-            var seen = new HashSet<String>();
-            for (int i = 0; i < count; i++) {
-                if (!(set.getSelections().get(i) instanceof Field field) || !seen.add(field.getResultKey())) {
-                    return null;
-                }
-                keys[i] = field.getResultKey().intern();
-                prefixes[i] = ((i == 0 ? "{\"" : ",\"") + keys[i] + "\":").getBytes(StandardCharsets.UTF_8);
-                children[i] = compile(field.getSelectionSet(), depth + 1, layouts);
-            }
-            // Aliases of the same lookup return rows with the same keys, even across different selection sets.
-            var layout = layouts.computeIfAbsent(Arrays.asList(keys), ignored -> new CompactMap.Layout(keys));
-            return new Selection(layout, prefixes, children);
-        }
-    }
-
-    private record Envelope(@Nullable Selection data) {}
-    private static final IdentityCache<OperationDefinition, Envelope> SELECTIONS =
-        new IdentityCache<>(op -> new Envelope(Selection.compile(op.getSelectionSet(), 0, new HashMap<>())));
-
     private final byte[] in;
+    private final @Nullable SubgraphSelection data;
+    private int envelopeDepth = 1;
     private int pos;
     private Object[] stack = new Object[64];
     private int stackSize;
     private int depth;
 
-    private final @Nullable Selection data;
-
     private JsonTreeReader(byte[] in, @Nullable OperationDefinition operation) {
-        data = operation == null ? null : SELECTIONS.get(operation).data();
+        data = SubgraphSelection.forOperation(operation);
         this.in = in;
     }
 
@@ -88,12 +53,17 @@ public final class JsonTreeReader {
         return read(json, null);
     }
 
-    public static @Nullable Object read(byte[] json, @Nullable OperationDefinition operation) throws IOException {
+    /** Uses the operation only to predict field order in the GraphQL data object. */
+    public static @Nullable Object read(byte[] json, @Nullable OperationDefinition operation)
+            throws IOException {
         JsonTreeReader reader = new JsonTreeReader(json, operation);
         try {
             reader.skipWhitespace();
             if (reader.pos >= json.length) {
                 throw new IOException("No JSON value");
+            }
+            if (json[reader.pos] == '[') {
+                reader.envelopeDepth = 2;
             }
             Object value = reader.readValue(null, null);
             reader.skipWhitespace();
@@ -115,7 +85,9 @@ public final class JsonTreeReader {
         return readSequence(json, null);
     }
 
-    public static List<@Nullable Object> readSequence(byte[] json, @Nullable OperationDefinition operation) throws IOException {
+    /** Uses the operation only to predict field order in the GraphQL data object. */
+    public static List<@Nullable Object> readSequence(byte[] json, @Nullable OperationDefinition operation)
+            throws IOException {
         JsonTreeReader reader = new JsonTreeReader(json, operation);
         List<Object> values = new ArrayList<>();
         try {
@@ -130,7 +102,8 @@ public final class JsonTreeReader {
         return values;
     }
 
-    private @Nullable Object readValue(@Nullable String fieldName, @Nullable Selection selection) throws IOException {
+    private @Nullable Object readValue(@Nullable String fieldName, @Nullable SubgraphSelection selection)
+            throws IOException {
         byte b = in[pos];
         switch (b) {
             case '{' -> {
@@ -180,51 +153,43 @@ public final class JsonTreeReader {
         }
     }
 
-    private CompactMap readObject(@Nullable Selection selection) throws IOException {
+    /** The first prefix already matched. Stop before the first unexpected delimiter or field. */
+    private CompactMap readSelectedFields(SubgraphSelection selection) throws IOException {
+        CompactMap.Layout layout = selection.layout();
+        Object[] values = new Object[Math.max(CompactMap.DEFAULT_CAPACITY, layout.keys.length)];
+        int index = 0;
+        do {
+            pos += selection.prefixes()[index].length;
+            skipWhitespace();
+            values[index] = readValue(layout.keys[index], selection.children()[index]);
+            index++;
+            skipWhitespace();
+        } while (index < layout.keys.length && selection.matches(index, in, pos));
+        return new CompactMap(layout, values, index);
+    }
+
+    private CompactMap readObject(@Nullable SubgraphSelection selection) throws IOException {
         CompactMap object;
-        if (selection != null) {
-            String[] keys = selection.layout.keys;
-            Object[] values = new Object[Math.max(8, keys.length)];
-            int index = 0;
-            while (index < keys.length) {
-                byte[] prefix = selection.prefixes[index];
-                if (prefix.length > in.length - pos
-                    || !Arrays.equals(in, pos, pos + prefix.length, prefix, 0, prefix.length)) {
-                    break;
-                }
-                pos += prefix.length;
-                skipWhitespace();
-                values[index] = readValue(keys[index], selection.children[index]);
-                index++;
-                skipWhitespace();
-            }
-            if (index == keys.length && in[pos] == '}') {
+        if (selection != null && selection.matches(0, in, pos)) {
+            object = readSelectedFields(selection);
+            if (in[pos] == '}') {
                 pos++;
-                return new CompactMap(selection.layout, values);
+                return object;
             }
-            // Continue at the first mismatch, preserving the verified prefix and actual wire order.
-            object = new CompactMap();
-            for (int i = 0; i < index; i++) {
-                object.append(keys[i], values[i]);
+            if (in[pos++] != ',') {
+                throw new IOException("Expected ',' or '}' at " + (pos - 1));
             }
-            if (index > 0) {
-                if (in[pos] == '}') {
-                    pos++;
-                    return object;
-                }
-                if (in[pos] != ',') {
-                    throw new IOException("Expected ',' or '}' at " + pos);
-                }
-            }
+            skipWhitespace();
         } else {
-            object = new CompactMap();
-        }
-        pos++;
-        skipWhitespace();
-        if (object.isEmpty() && in[pos] == '}') {
             pos++;
-            return object;
+            skipWhitespace();
+            object = new CompactMap();
+            if (in[pos] == '}') {
+                pos++;
+                return object;
+            }
         }
+        // Continue in wire order without reparsing the prefix.
         while (true) {
             if (in[pos] != '"') {
                 throw new IOException("Expected a field name at " + pos);
@@ -237,7 +202,7 @@ public final class JsonTreeReader {
             skipWhitespace();
             // Field names of one object are distinct in practice (duplicates, which JSON leaves undefined, keep
             // both entries and lookups find the first)
-            object.append(name, readValue(name, name == "data" && depth <= 2 ? data : null));
+            object.append(name, readValue(name, name == "data" && depth == envelopeDepth ? data : null));
             skipWhitespace();
             byte next = in[pos++];
             if (next == '}') {
@@ -254,7 +219,7 @@ public final class JsonTreeReader {
      * Reads an array. Its items are collected on a stack shared by all arrays of the document and copied into a list
      * of the right size, instead of growing a list.
      */
-    private List<Object> readArray(@Nullable Selection selection) throws IOException {
+    private List<Object> readArray(@Nullable SubgraphSelection selection) throws IOException {
         pos++;
         skipWhitespace();
         if (in[pos] == ']') {

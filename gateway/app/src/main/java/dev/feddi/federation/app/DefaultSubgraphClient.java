@@ -249,14 +249,16 @@ public class DefaultSubgraphClient implements SubgraphClient {
             }
         }
 
-        return this.<ExecutionResult>post(OperationTexts.requestBody(operation, variables != null ? variables : Map.of()), false, context,
+        byte[] body = OperationTexts.requestBody(operation, variables != null ? variables : Map.of());
+        return this.<ExecutionResult>post(body, false, context,
             (response, sink) -> readResult(operation, response, sink))
             .doOnError(e -> log.error("[{}] Subgraph call exception: {}", subgraphName, e.getMessage(), e))
             .contextWrite(CACHE_CONTEXT);
     }
 
     /** Reads a subgraph's response to a request: its result, or an error for a failed request. */
-    private void readResult(OperationDefinition operation, HttpResponse response, SynchronousSink<ExecutionResult> sink) {
+    private void readResult(OperationDefinition operation, HttpResponse response,
+                            SynchronousSink<ExecutionResult> sink) {
         if (response.body().length == 0) {
             if (response.ok()) {
                 sink.next(emptyResult());
