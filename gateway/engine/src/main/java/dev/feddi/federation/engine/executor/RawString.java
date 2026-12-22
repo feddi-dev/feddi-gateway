@@ -34,6 +34,13 @@ public final class RawString implements CharSequence {
         this.end = end;
     }
 
+    /** Match a repeated token in this input, including both quotes so prefixes cannot match. */
+    int matchLengthAt(int offset) {
+        int length = end - start;
+        return length <= bytes.length - offset && Arrays.equals(bytes, start, end, bytes, offset, offset + length)
+            ? length : 0;
+    }
+
     /** Writes the JSON text (with quotes) to a buffer. */
     void writeTo(JsonBuffer buffer) {
         buffer.write(bytes, start, end - start);

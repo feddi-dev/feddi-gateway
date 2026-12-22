@@ -47,6 +47,27 @@ class JsonTreeReaderTest {
     }
 
     @Test
+    void reusesOnlyIdenticalQuotedTokensWithinAnInput() throws Exception {
+        String json = """
+            ["a\\"b","a\\"b","a\\"bc","a","\\u0061","","",{"Aa":"one","BB":"two"},{"__typename":"two"}]""";
+        List<?> read = (List<?>) JsonTreeReader.read(json.getBytes(StandardCharsets.UTF_8));
+        assertThat(read.get(1)).isSameAs(read.get(0));
+        assertThat(read.get(4)).isNotSameAs(read.get(3));
+        assertThat(read.get(6)).isSameAs(read.get(5));
+        assertThat(((Map<?, ?>) read.get(8)).get("__typename")).isEqualTo("two");
+        JsonBuffer out = new JsonBuffer(16);
+        out.writeValue(read);
+        assertThat(new String(out.toByteArray(), StandardCharsets.UTF_8)).isEqualTo(json);
+        assertThat(RawString.decodeAll(read)).isEqualTo(new ObjectMapper().readValue(json, List.class));
+    }
+
+    @Test
+    void rejectsTruncatedRepeat() {
+        assertThatThrownBy(() -> JsonTreeReader.read("[\"longer\",\"lon".getBytes(StandardCharsets.UTF_8)))
+            .isInstanceOf(java.io.IOException.class);
+    }
+
+    @Test
     void rawStringsAreEqualByValue() throws Exception {
         Object plain = ((Map<?, ?>) JsonTreeReader.read("{\"a\":\"\u00e4\"}".getBytes(StandardCharsets.UTF_8))).get("a");
         Object escaped = ((Map<?, ?>) JsonTreeReader.read("{\"a\":\"ä\"}".getBytes(StandardCharsets.UTF_8))).get("a");

@@ -31,6 +31,8 @@ public final class JsonTreeReader {
     }
 
     private final byte[] in;
+    // One recent value per field hash slot, scoped to this input. Collisions only evict entries.
+    private final @Nullable RawString[] recent = new RawString[16];
     private int pos;
     private Object[] stack = new Object[64];
     private int stackSize;
@@ -100,10 +102,23 @@ public final class JsonTreeReader {
             }
             case '"' -> {
                 int start = pos;
+                if (fieldName == IntrospectionFields.TYPENAME) {
+                    skipString();
+                    return decodeString(in, start, pos);
+                }
+                int slot = fieldName == null ? 0 : fieldName.hashCode() & (recent.length - 1);
+                RawString previous = recent[slot];
+                if (previous != null) {
+                    int length = previous.matchLengthAt(start);
+                    if (length != 0) {
+                        pos += length;
+                        return previous;
+                    }
+                }
                 skipString();
-                // Interned names compare by reference
-                return fieldName == IntrospectionFields.TYPENAME ? decodeString(in, start, pos)
-                    : new RawString(in, start, pos);
+                RawString value = new RawString(in, start, pos);
+                recent[slot] = value;
+                return value;
             }
             case 't' -> {
                 expectLiteral("true");
