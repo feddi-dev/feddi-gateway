@@ -36,6 +36,7 @@ import reactor.core.publisher.Sinks;
 import reactor.util.context.Context;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -49,6 +50,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BiConsumer;
 
 /**
  * Executes a query plan against subgraph clients and merges results.
@@ -219,7 +221,7 @@ public final class Executor {
             openNodes = new AtomicInteger(nodes.size());
 
             Map<String, Set<String>> repeated = schedule.repeatedOperations();
-            this.sharedContext = new ExecutionContext(!schedule.mutation(), repeated);
+            this.sharedContext = new ExecutionContext(!schedule.mutation(), repeated, schedule.targetPaths());
             sharedContext.reuseSources = plan.reuseSources();
             // Per-execution clients that share identical query calls between steps
             subgraphClients.forEach((name, client) -> {
@@ -360,7 +362,8 @@ public final class Executor {
      *                 changed, so nothing fetched before it is reused, neither calls nor entities
      */
     private record Schedule(List<List<ExecutionStep>> nodes, int[] dependencyCounts, int[][] dependents,
-                            boolean[] lookups, boolean mutation, Map<String, Set<String>> repeatedOperations) {
+                            boolean[] lookups, boolean mutation, Map<String, Set<String>> repeatedOperations,
+                            TargetPaths targetPaths) {
 
         /**
          * This schedule with the lookup nodes to each of the given subgraphs (in alias mode) at the same depth merged
@@ -440,7 +443,7 @@ public final class Executor {
             return new Schedule(order.stream().map(node -> List.copyOf(steps.get(node))).toList(), counts,
                 mergedDependents.stream().map(list -> list.stream().mapToInt(Integer::intValue).toArray())
                     .toArray(int[][]::new),
-                mergedLookups, mutation, repeatedOperations);
+                mergedLookups, mutation, repeatedOperations, targetPaths);
         }
 
         static Schedule of(ExecutionPlan plan) {
@@ -503,7 +506,7 @@ public final class Executor {
             return new Schedule(nodes.stream().map(List::copyOf).toList(), dependencyCounts,
                 dependents.stream().map(list -> list.stream().mapToInt(Integer::intValue).toArray())
                     .toArray(int[][]::new),
-                nodeLookups, mutation, repeated);
+                nodeLookups, mutation, repeated, TargetPaths.compile(plan.steps(), mutation));
         }
     }
 
@@ -747,7 +750,7 @@ public final class Executor {
         synchronized (ctx) {
             for (int memberIndex = 0; memberIndex < steps.size(); memberIndex++) {
                 ExecutionStep member = steps.get(memberIndex);
-                List<Map<String, Object>> parentContexts = selectParentContexts(member, ctx);
+                List<Map<String, Object>> parentContexts = ctx.targets.select(member, ctx.getMergedData());
                 var requirements = LOOKUP_REQUIREMENTS.get(member);
                 for (Map<String, Object> context : parentContexts) {
                     var stepVariables = requirements.variables(context, operationVariables);
@@ -1035,10 +1038,12 @@ public final class Executor {
         // nested objects)
         synchronized (ctx) {
             if (data == null || hasNullValue(data)) {
+                ctx.targets.invalidate();
                 for (Map<String, Object> context : entityResult.contexts()) {
                     nullFieldNames.forEach(fieldName -> context.put(fieldName, null));
                 }
             } else {
+                ctx.targets.beforeMerge(data);
                 for (Map<String, Object> context : entityResult.contexts()) {
                     mergeIntoContext(context, data);
                 }
@@ -1250,30 +1255,113 @@ public final class Executor {
         return new RequirementReader(Map.of()).extractValueFromPath(context, path);
     }
 
-    /**
-     * Selects the concrete response objects that should drive a repeated lookup: the
-     * objects at the step's entity path. An absent target must not fall back to unrelated
-     * objects that happen to have the same key fields (see #49).
-     */
-    private List<Map<String, Object>> selectParentContexts(ExecutionStep step, ExecutionContext ctx) {
-        if (step.entityPath() == null) {
-            throw new ExecutionException("Repeated step " + step.id() + " has no entity path; "
-                + "execution plans must be created by the OperationPlanner");
-        }
-        List<Map<String, Object>> targets = new ArrayList<>();
-        // The types required along the path, by depth (looked up once per object)
-        @SuppressWarnings("unchecked")
-        Set<String>[] pathTypes = new Set[step.entityPath().size() + 1];
-        step.entityPathTypes().forEach((depth, types) -> {
-            if (depth < pathTypes.length) {
-                pathTypes[depth] = types;
+    /** Only repeated paths with identical traversal filters need a slot. Computed once per plan. */
+    record TargetPaths(Map<Integer, Integer> slots, int count, Set<String> watched) {
+        static final TargetPaths NONE = new TargetPaths(Map.of(), 0, Set.of());
+        private record Path(List<String> keys, Set<String> types, Map<Integer, Set<String>> pathTypes) {}
+
+        static TargetPaths compile(List<ExecutionStep> steps, boolean mutation) {
+            if (mutation) {
+                return TargetPaths.NONE;
             }
-        });
-        // Read under the lock of the merges, which write into these objects
-        synchronized (ctx) {
-            collectEntityTargets(ctx.getMergedData(), step.entityPath(), pathTypes, 0, targets);
+            Map<Path, List<Integer>> groups = new HashMap<>();
+            for (ExecutionStep step : steps) {
+                if (step.repeatedExecution() && step.entityPath() != null) {
+                    Path path = new Path(step.entityPath(), step.entityTypes(), step.entityPathTypes());
+                    groups.computeIfAbsent(path, ignored -> new ArrayList<>()).add(step.id());
+                }
+            }
+            Map<Integer, Integer> slots = new HashMap<>();
+            int count = 0;
+            Set<String> watched = new HashSet<>();
+            watched.add(IntrospectionFields.TYPENAME);
+            for (var entry : groups.entrySet()) {
+                List<Integer> group = entry.getValue();
+                if (group.size() > 1) {
+                    watched.addAll(entry.getKey().keys());
+                    for (int id : group) {
+                        slots.put(id, count);
+                    }
+                    count++;
+                }
+            }
+            return count == 0 ? NONE : new TargetPaths(Map.copyOf(slots), count, Set.copyOf(watched));
+        }
+    }
+
+    /** Request-local lists, selected and invalidated under the merge lock. Only membership is shared. */
+    static final class Targets implements BiConsumer<String, Object> {
+        private final TargetPaths paths;
+        private final List<Map<String, Object>>[] cached;
+        private boolean populated;
+
+        @SuppressWarnings("unchecked")
+        Targets(TargetPaths paths) {
+            this.paths = paths;
+            cached = new List[paths.count()];
+        }
+
+        List<Map<String, Object>> select(ExecutionStep step, Map<String, Object> root) {
+            Integer slot = paths.slots().get(step.id());
+            if (slot == null) {
+                return collect(step, root);
+            }
+            if (cached[slot] == null) {
+                cached[slot] = collect(step, root);
+                populated = true;
+            }
+            return cached[slot];
+        }
+
+        // Inspect each lookup result once, before it is distributed to possibly many positions.
+        void beforeMerge(Map<String, Object> data) {
+            if (populated) {
+                for (Object value : data.values()) {
+                    if (value instanceof Map<?, ?> fields) {
+                        @SuppressWarnings("unchecked")
+                        var object = (Map<String, Object>) fields;
+                        object.forEach(this);
+                    }
+                }
+            }
+        }
+
+        @Override
+        public void accept(String key, Object value) {
+            // A nested merge could change a shared object reachable through another path.
+            if (value instanceof Map || value instanceof List || paths.watched().contains(key)) {
+                invalidate();
+            }
+        }
+
+        void invalidate() {
+            if (populated) {
+                Arrays.fill(cached, null);
+                populated = false;
+            }
+        }
+
+        /**
+         * Selects the concrete response objects that should drive a repeated lookup: the
+         * objects at the step's entity path. An absent target must not fall back to unrelated
+         * objects that happen to have the same key fields (see #49).
+         */
+        private static List<Map<String, Object>> collect(ExecutionStep step, Map<String, Object> root) {
+            if (step.entityPath() == null) {
+                throw new ExecutionException("Repeated step " + step.id() + " has no entity path; "
+                    + "execution plans must be created by the OperationPlanner");
+            }
+            List<Map<String, Object>> targets = new ArrayList<>();
+            // The types required along the path, by depth (looked up once per object)
+            @SuppressWarnings("unchecked")
+            Set<String>[] pathTypes = new Set[step.entityPath().size() + 1];
+            step.entityPathTypes().forEach((depth, types) -> {
+                if (depth < pathTypes.length) {
+                    pathTypes[depth] = types;
+                }
+            });
+            collectEntityTargets(root, step.entityPath(), pathTypes, 0, targets);
             if (!step.entityTypes().isEmpty()) {
-                // A lookup for one concrete type (e.g. below "... on Book") skips entities of other types.
                 targets.removeIf(target -> target.get(IntrospectionFields.TYPENAME) instanceof String typename
                     && !step.entityTypes().contains(typename));
             }
@@ -1286,8 +1374,8 @@ public final class Executor {
      * {@code __typename} is not one of the types required at their position.
      */
     @SuppressWarnings("unchecked")
-    private void collectEntityTargets(Object value, List<String> path, Set<String>[] pathTypes,
-                                      int index, List<Map<String, Object>> targets) {
+    private static void collectEntityTargets(Object value, List<String> path, Set<String>[] pathTypes,
+                                             int index, List<Map<String, Object>> targets) {
         if (value instanceof List<?> list) {
             for (Object item : list) {
                 collectEntityTargets(item, path, pathTypes, index, targets);
@@ -1611,11 +1699,14 @@ public final class Executor {
         /** The steps whose results are merged. */
         final Set<Integer> finishedSteps = ConcurrentHashMap.newKeySet();
 
+        private final Targets targets;
+
         ExecutionContext() {
-            this(true, Map.of());
+            this(true, Map.of(), TargetPaths.NONE);
         }
 
-        ExecutionContext(boolean reuseEntities, Map<String, Set<String>> repeatedOperations) {
+        ExecutionContext(boolean reuseEntities, Map<String, Set<String>> repeatedOperations, TargetPaths paths) {
+            this.targets = new Targets(paths);
             this.reuseEntities = reuseEntities;
             this.repeatedOperations = repeatedOperations;
         }
@@ -1628,6 +1719,7 @@ public final class Executor {
 
         synchronized void merge(StepResult result) {
             if (result.getRootData() != null) {
+                targets.invalidate();
                 deepMerge(mergedData, result.getRootData());
             }
             if (result.getErrors() != null && !result.getErrors().isEmpty()) {
