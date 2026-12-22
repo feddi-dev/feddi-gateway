@@ -74,3 +74,47 @@ gateway timing probes and the heavy query. At 50 users the reader measured 9.29 
 against main at 11.81 and 11.03 ms. The previous regression did not reproduce. The schedule variant
 `ef90659` failed to improve consistently on the reader. Retained the concurrent lookup test and
 kept the execution change and timing probes off the review branch.
+
+## Vector-only JSON scanner, December 21, 2026
+
+The optional scanner on [the experiment branch](https://github.com/feddi-dev/feddi-gateway/commit/9049a27)
+improved throughput by 3.36% and lowered CPU per request by 3.50% in
+[two four-thread k6 pairs](https://github.com/feddi-dev/feddi-gateway/blob/2f5df27/docs/perf-query-execution/18-vector-scanning.md#four-k6-threads-december-21-2026).
+The final build reuses that vector loop, removes the eight-byte scanner and enables
+`jdk.incubator.vector` in the launchers. A single scalar loop handles the end of a string,
+escapes and invalid control bytes. Direct JAR launches also require the module flag.
+
+One fresh-host pair using the default launchers, benchmark `98a624a` and
+[feddi-repo #433](https://github.com/feddi-dev/feddi-repo/pull/433). The AWS c6a.8xlarge
+assigned four threads to k6, four to the gateway and eight to the .NET subgraphs.
+Each build ran the constant workload with 50 users for 120 seconds after warmup.
+Run IDs use UTC queue times.
+
+| Build | Run | Requests/s | p50 ms | p95 ms | CPU ms/request | k6 CPU | Gateway CPU |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Main `8b3c0c2` | 20261222-021327 | 6,175 | 4.47 | 22.89 | 0.639 | 60.6% | 98.7% |
+| Vector only `6e2d4a5` | 20261222-021623 | 6,266 | 4.62 | 21.72 | 0.623 | 63.4% | 97.6% |
+
+Throughput rose 1.47%, estimated CPU per request fell 2.61% and p95 fell 5.10%.
+Median latency rose 3.49% (0.16 ms). Both runs passed response checks with zero HTTP
+failures and no dropped iterations. The candidate log confirmed module activation.
+The instance and volume were removed. One pair validates the packaged change and gives
+a directional estimate. It cannot establish a difference between the two vector builds
+or a current gap to Fusion.
+
+### Vector scanner follow-up profile, December 21, 2026
+
+AWS session `20261222-023613` profiled `9583d12` under constant load with four k6
+threads. The run sustained 6,264 requests/s with 100% of checks passing and no HTTP
+failures. Gateway utilization was 99% and k6 utilization was 60%. This single JFR
+run identifies costs. Use the paired runs above to assess throughput changes.
+
+In the 100-second sample starting at 02:42:50 UTC, `JsonTreeReader.readObject`
+accounted for 8.38% of CPU samples and `CompactMap.indexOf` for 6.47%. The two
+backing arrays allocated by the map constructor accounted for 21.06% of sampled
+allocation weight. The October 31 experiment with shared key arrays was slower.
+
+In the simulated fixture, none of the 391 completed objects matched an input object
+after compact JSON serialization in any of the three batching modes. Merging and
+field selection leave little opportunity to copy whole objects in this workload.
+Other queries may preserve subtrees. No passthrough implementation was added.

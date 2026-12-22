@@ -29,6 +29,7 @@ HEALTHCHECK --interval=10s --timeout=3s --start-period=30s --retries=3 \
 # ParallelGC with half the heap young (as the launcher's defaults); MaxRAMPercentage sizes the heap to the
 # container memory limit
 ENTRYPOINT ["java", \
+  "--add-modules=jdk.incubator.vector", \
   "-XX:+UseParallelGC", \
   "-XX:MaxRAMPercentage=75.0", \
   "-XX:InitialRAMPercentage=75.0", \

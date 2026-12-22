@@ -2,6 +2,11 @@
 
 ## Latest results
 
+[Vector-only JSON string scanning](06-progress-log.md#vector-only-json-scanner-december-21-2026)
+measured 6,266 vs 6,175 requests/s on main with four k6 hardware threads. In this single
+AWS pair p95 fell 5.1%, estimated CPU per request fell 2.6% and median latency rose 3.5%.
+Earlier measurements below used two k6 threads and a different gateway baseline.
+
 [Single-pass entity lookups and response storage, December 21](16-response-storage.md)
 
 The candidate reader improved median heavy-query throughput from 5,375 to 5,484 requests/s,

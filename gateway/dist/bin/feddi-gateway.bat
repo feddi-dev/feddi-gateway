@@ -91,6 +91,6 @@ if defined FEDDI_GATEWAY_JVM_OPTS set DEFAULT_JVM_OPTS=%FEDDI_GATEWAY_JVM_OPTS%
 @rem --------------------------------------------------------------------------
 @rem Launch the feddi Gateway
 @rem --------------------------------------------------------------------------
-"%JAVA_EXE%" %DEFAULT_JVM_OPTS% %JAVA_OPTS% -Dloader.path="%APP_HOME%\libs" -jar "%APP_HOME%\app.jar" %*
+"%JAVA_EXE%" --add-modules=jdk.incubator.vector %DEFAULT_JVM_OPTS% %JAVA_OPTS% -Dloader.path="%APP_HOME%\libs" -jar "%APP_HOME%\app.jar" %*
 
 exit /b %ERRORLEVEL%

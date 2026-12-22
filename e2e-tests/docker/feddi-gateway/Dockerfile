@@ -13,5 +13,6 @@ COPY feddi-gateway.yml feddi-gateway.yml
 
 EXPOSE 8080 9090 9091
 
-# Use loader.path to include additional JARs on the classpath
-ENTRYPOINT ["java", "-Dloader.path=libs/", "-jar", "app.jar"]
+# Both gateway services need the vector module. Compose overrides CMD to omit extensions.
+ENTRYPOINT ["java", "--add-modules=jdk.incubator.vector"]
+CMD ["-Dloader.path=libs/", "-jar", "app.jar"]
