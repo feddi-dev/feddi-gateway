@@ -51,6 +51,22 @@ subprojects {
     }
 }
 
+// The JSON scanner is internal to the engine. Extensions do not depend on the vector module.
+project(':engine') {
+    tasks.named('compileJava') {
+        options.compilerArgs += ['--add-modules', 'jdk.incubator.vector']
+    }
+}
+
+configure([project(':engine'), project(':app')]) {
+    tasks.withType(Test).configureEach {
+        jvmArgs '--add-modules=jdk.incubator.vector'
+    }
+    tasks.withType(JavaExec).configureEach {
+        jvmArgs '--add-modules=jdk.incubator.vector'
+    }
+}
+
 tasks.register('jacocoAggregateReport', JacocoReport) {
     group = 'verification'
     description = 'Generates an aggregate JaCoCo coverage report for gateway Java code.'

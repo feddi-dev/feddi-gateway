@@ -71,12 +71,12 @@ class JsonTreeReaderTest {
     }
 
     @Test
-    void readsLongStringsWithEscapesAtEveryOffset() throws Exception {
+    void readsStringsAcrossVectorBoundaries() throws Exception {
         ObjectMapper jackson = new ObjectMapper();
-        for (int offset = 0; offset < 20; offset++) {
+        for (int offset = 0; offset <= 80; offset++) {
             String prefix = "x".repeat(offset);
-            for (String special : List.of("\\\"", "\\\\", "\\n", "ä€", "\\u0041")) {
-                String json = "[\"" + prefix + special + "y".repeat(17) + "\",\"" + "z".repeat(offset) + "\"]";
+            for (String special : List.of("", "\\\"", "\\\\", "\\n", "ä€🦊", "\\u0041")) {
+                String json = "[\"" + prefix + special + "y".repeat(80) + "\",\"" + "z".repeat(offset) + "\"]";
                 Object read = RawString.decodeAll(JsonTreeReader.read(json.getBytes(StandardCharsets.UTF_8)));
                 assertThat(read).as(json).isEqualTo(jackson.readValue(json, List.class));
             }
@@ -85,9 +85,12 @@ class JsonTreeReaderTest {
 
     @Test
     void rejectsControlCharactersInStrings() {
-        String json = "[\"" + "x".repeat(11) + "\u0001" + "\"]";
-        assertThatThrownBy(() -> JsonTreeReader.read(json.getBytes(StandardCharsets.UTF_8)))
-            .isInstanceOf(java.io.IOException.class);
+        for (int offset = 0; offset <= 80; offset++) {
+            String json = "\"" + "x".repeat(offset) + "\t" + "y".repeat(80) + "\"";
+            assertThatThrownBy(() -> JsonTreeReader.read(json.getBytes(StandardCharsets.UTF_8)))
+                .isInstanceOf(java.io.IOException.class)
+                .hasMessageContaining("Control character in string at " + (offset + 1));
+        }
     }
 
     @Test

@@ -46,7 +46,7 @@ It works best overall when used together with the feddi Platform. For full docum
 
 ## Requirements
 
-- Java 25 or later
+- Java 25 or later with a compatible `jdk.incubator.vector` module
 - Docker, for `e2e-tests`
 
 ## Quick Start
@@ -269,7 +269,13 @@ The distribution launcher script supports these environment variables:
 | `JAVA_OPTS`               | Extra JVM options appended to the launch command                                   |
 | `FEDDI_GATEWAY_JVM_OPTS`  | JVM options that replace the launcher's defaults (e.g. another garbage collector)  |
 
-The launcher requires Java 25 or later. By default, it configures a 2 GiB heap and lets the JVM touch pages on demand.
+The JSON parser uses the JDK Vector API. The distribution launchers, Docker image and Gradle
+tasks enable `jdk.incubator.vector` automatically, even with custom JVM tuning. The JVM prints
+an incubator warning at startup. If you launch the JAR directly, use
+`java --add-modules=jdk.incubator.vector -jar app.jar`. Include the module in custom runtime
+images and check compatibility when upgrading Java.
+
+By default, the launcher configures a 2 GiB heap and lets the JVM touch pages on demand.
 Resident memory can grow with load. To pre-touch the heap at startup and avoid first-touch page faults during requests,
 append `-XX:+AlwaysPreTouch` to `JAVA_OPTS`.
 

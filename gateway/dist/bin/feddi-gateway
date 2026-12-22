@@ -114,7 +114,7 @@ DEFAULT_JVM_OPTS="${FEDDI_GATEWAY_JVM_OPTS:-\
 # - Java gets PID 1 in containers (receives signals correctly)
 # - Ctrl+C works as expected
 # - No extra shell process hanging around
-exec "$JAVA" $DEFAULT_JVM_OPTS $JAVA_OPTS \
+exec "$JAVA" --add-modules=jdk.incubator.vector $DEFAULT_JVM_OPTS $JAVA_OPTS \
     -Dloader.path="$APP_HOME/libs" \
     -jar "$APP_HOME/app.jar" \
     "$@"
