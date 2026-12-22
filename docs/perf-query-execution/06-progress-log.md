@@ -249,3 +249,30 @@ Median latency fell 0.97%. Stopped after one pair because throughput and CPU
 both worsened. Run order and host variation remain possible influences. Small
 queries were untested. A follow-up would need to address row copying during
 merges before spending more AWS time on this approach.
+
+## Preserving indexed rows during merges (December 22, 2026)
+
+Branch `perf/indexed-row-merges` keeps the original fields on the document page
+and stores disjoint additions in a separate array. Replacing a field on the page
+invalidates its input span. Structural changes such as removal can still copy a row.
+
+Engine tests and Checkstyle passed. In the local heavy-query fixture all three
+batching modes matched the monolith byte for byte. Each made 335 bulk merges.
+Full-row copies fell from 200 to zero compared with the first indexed prototype.
+Only 14 additional string wrappers disappeared per query. Direct writes rose
+from 378 to 595, including strings already read during execution.
+
+One AWS pair on a fresh c6a.8xlarge, benchmark `98a624a`, 50 concurrent users,
+120 seconds measured per build, four k6 threads, four gateway threads and eight
+subgraph threads. All checks passed with zero HTTP failures or dropped iterations.
+
+| Run | Build | Requests/s | p50 ms | p95 ms | Estimated gateway CPU ms/request | Peak RSS MiB |
+|---|---|---:|---:|---:|---:|---:|
+| 20261222-193906 | #145 `4447a95` | 6,498 | 4.391 | 21.30 | 0.6041 | 1,323 |
+| 20261222-194921 | Indexed merges `9f4adf7` | 6,410 | 4.442 | 21.53 | 0.6124 | 1,328 |
+
+Keep #145. Throughput fell 1.35%, CPU per request rose 1.37%, p50 rose 1.17%
+and p95 rose 1.07%. With no gain on these metrics, we stopped after one pair
+and skipped small queries. These small differences may reflect run variation.
+The earlier prototype ran on a different host, so this comparison cannot
+quantify the performance impact of eliminating the copies in isolation.

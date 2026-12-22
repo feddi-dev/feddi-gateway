@@ -2,6 +2,10 @@
 
 ## Latest results
 
+[Preserving indexed rows during merges](06-progress-log.md#preserving-indexed-rows-during-merges-december-22-2026)
+eliminated all 200 full-row copies in the fixture. Heavy-query throughput was
+1.35% below PR #145 in one AWS pair.
+
 [Indexed JSON document](06-progress-log.md#indexed-json-document-december-22-2026)
 reduced heavy-query throughput by 3.07% against PR #145 in one AWS pair.
 Keep the selection-aware parser from #145.
