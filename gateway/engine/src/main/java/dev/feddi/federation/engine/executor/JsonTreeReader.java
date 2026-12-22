@@ -135,7 +135,8 @@ public final class JsonTreeReader {
 
     private CompactMap readObject() throws IOException {
         pos++;
-        CompactMap object = new CompactMap();
+        // Most parsed objects have few fields. Leave space for additional fields merged by the executor.
+        CompactMap object = new CompactMap(6);
         skipWhitespace();
         if (in[pos] == '}') {
             pos++;

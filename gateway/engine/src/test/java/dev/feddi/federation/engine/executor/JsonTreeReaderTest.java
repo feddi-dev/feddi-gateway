@@ -5,6 +5,7 @@ import dev.feddi.federation.engine.IntrospectionFields;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -24,6 +25,22 @@ class JsonTreeReaderTest {
 
         assertThat(read).isInstanceOf(CompactMap.class);
         assertThat(RawString.decodeAll(read)).isEqualTo(new ObjectMapper().readValue(JSON, Map.class));
+    }
+
+    @Test
+    void preservesFieldsWhenParsedObjectsGrowDuringAMerge() throws Exception {
+        for (int count : List.of(0, 5, 6, 7, 12, 13)) {
+            var expected = new LinkedHashMap<String, Object>();
+            for (int i = 0; i < count; i++) {
+                expected.put("field" + i, i);
+            }
+            CompactMap actual = (CompactMap) JsonTreeReader.read(new ObjectMapper().writeValueAsBytes(expected));
+            for (int i = count; i < 20; i++) {
+                actual.put("field" + i, i);
+                expected.put("field" + i, i);
+            }
+            assertThat(actual).containsExactlyEntriesOf(expected);
+        }
     }
 
     @Test
