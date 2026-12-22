@@ -118,3 +118,39 @@ In the simulated fixture, none of the 391 completed objects matched an input obj
 after compact JSON serialization in any of the three batching modes. Merging and
 field selection leave little opportunity to copy whole objects in this workload.
 Other queries may preserve subtrees. No passthrough implementation was added.
+
+### Shared lookup targets, December 21, 2026
+
+[Prototype `dc31bd9`](https://github.com/feddi-dev/feddi-gateway/commit/dc31bd9)
+followed the [repeated traversal probe](https://github.com/feddi-dev/feddi-gateway/blob/e742039/docs/perf-query-execution/20-response-objects.md).
+The schedule groups matching entity paths, leaf types and ancestor type filters.
+Each execution reuses target lists under the merge lock. Variable extraction, error
+handling and distribution remain per step. Mutations opt out.
+
+Three large repeated paths depend on an earlier lookup along the same path.
+Discarding lists on every merge prevented reuse across those dependencies. The tested
+version retains lists across scalar writes outside all shared paths. Root merges, null
+results, nested container writes, changes to path fields and type names invalidate them.
+
+One instrumented local heavy-query fixture run with asynchronous simulated clients
+avoided 130 of 335 target visits in alias mode and 135 each in variables and unbatched
+modes. All three serialized responses matched the monolith. Counts depend on completion
+order. The AWS builds had no instrumentation.
+
+One AWS c6a.8xlarge, benchmark `98a624a`, four k6 threads, four gateway threads,
+eight .NET subgraph threads, default launcher, constant load at 50 virtual users,
+120 seconds per measurement. Run IDs are UTC on December 22.
+
+| Run | Build | Requests/s | CPU ms/request | p50 ms | p95 ms | Peak RSS MiB |
+|---|---|---:|---:|---:|---:|---:|
+| 044356 | Main `dc96663` | 6,232.43 | 0.6300 | 4.61 | 21.94 | 1,341 |
+| 045324 | Prototype | 6,356.04 | 0.6201 | 4.36 | 22.14 | 1,341 |
+| 050121 | Prototype | 6,345.02 | 0.6218 | 4.37 | 22.27 | 1,343 |
+| 050903 | Main `dc96663` | 6,344.79 | 0.6220 | 4.46 | 21.92 | 1,319 |
+
+Keep this on the experiment branch. Throughput improved 1.98% in the first pair
+and less than 0.01% in reverse order. CPU per request also tied on repeat. Median
+latency improved in both pairs, while p95 rose by 0.19 and 0.36 ms. Two pairs
+cannot establish a tail-latency regression. All response checks passed with zero
+HTTP failures and no dropped iterations. The inconsistent throughput benefit did
+not justify more runs or small-query testing. No Fusion comparison in this session.
