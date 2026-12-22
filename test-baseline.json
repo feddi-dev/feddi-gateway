@@ -1,8 +1,8 @@
 {
   "tests": {
     "gateway-engine": {
-      "total": 1859,
-      "passed": 1858,
+      "total": 1870,
+      "passed": 1869,
       "failed": 0,
       "errors": 0,
       "skipped": 1
@@ -43,28 +43,28 @@
       "total": 217
     },
     "engine-other": {
-      "total": 1357
+      "total": 1368
     }
   },
   "coverage": {
     "overall": {
       "branch": {
-        "covered": 5267,
+        "covered": 5359,
         "missed": 1147
       },
       "line": {
-        "covered": 10090,
-        "missed": 1080
+        "covered": 10230,
+        "missed": 1069
       },
       "method": {
-        "covered": 1873,
-        "missed": 200
+        "covered": 1898,
+        "missed": 198
       }
     },
     "classes": {
       "dev.feddi.federation.app.DefaultSubgraphClient": {
         "line": {
-          "covered": 221,
+          "covered": 224,
           "missed": 8
         },
         "branch": {
@@ -72,7 +72,7 @@
           "missed": 12
         },
         "method": {
-          "covered": 42,
+          "covered": 44,
           "missed": 0
         },
         "methods": [
@@ -253,7 +253,7 @@
             "line": 245,
             "counters": {
               "line": {
-                "covered": 7,
+                "covered": 8,
                 "missed": 0
               },
               "branch": {
@@ -268,8 +268,8 @@
           },
           {
             "name": "readResult",
-            "desc": "(Ldev/feddi/federation/app/DefaultSubgraphClient$HttpResponse;Lreactor/core/publisher/SynchronousSink;)V",
-            "line": 260,
+            "desc": "(Lgraphql/language/OperationDefinition;Ldev/feddi/federation/app/DefaultSubgraphClient$HttpResponse;Lreactor/core/publisher/SynchronousSink;)V",
+            "line": 262,
             "counters": {
               "line": {
                 "covered": 33,
@@ -288,7 +288,7 @@
           {
             "name": "logErrors",
             "desc": "(Ljava/util/Map;)V",
-            "line": 303,
+            "line": 305,
             "counters": {
               "line": {
                 "covered": 8,
@@ -307,7 +307,7 @@
           {
             "name": "executeBatch",
             "desc": "(Lgraphql/language/OperationDefinition;Ljava/util/List;Ldev/feddi/federation/extension/FeddiGatewayRequestContext;)Lreactor/core/publisher/Mono;",
-            "line": 323,
+            "line": 325,
             "counters": {
               "line": {
                 "covered": 6,
@@ -326,7 +326,7 @@
           {
             "name": "supportsVariableBatching",
             "desc": "()Lreactor/core/publisher/Mono;",
-            "line": 362,
+            "line": 364,
             "counters": {
               "line": {
                 "covered": 6,
@@ -345,7 +345,7 @@
           {
             "name": "isInconclusiveProbeStatus",
             "desc": "(I)Z",
-            "line": 393,
+            "line": 395,
             "counters": {
               "line": {
                 "covered": 1,
@@ -364,7 +364,7 @@
           {
             "name": "applyHeaders",
             "desc": "(Lio/netty/handler/codec/http/HttpHeaders;Ldev/feddi/federation/extension/FeddiGatewayRequestContext;)V",
-            "line": 402,
+            "line": 404,
             "counters": {
               "line": {
                 "covered": 7,
@@ -383,7 +383,7 @@
           {
             "name": "parseBatchResponse",
             "desc": "(Ljava/lang/String;I)Ljava/util/List;",
-            "line": 418,
+            "line": 420,
             "counters": {
               "line": {
                 "covered": 1,
@@ -402,7 +402,26 @@
           {
             "name": "parseBatchResponse",
             "desc": "([BI)Ljava/util/List;",
-            "line": 429,
+            "line": 431,
+            "counters": {
+              "line": {
+                "covered": 1,
+                "missed": 0
+              },
+              "branch": {
+                "covered": 0,
+                "missed": 0
+              },
+              "method": {
+                "covered": 1,
+                "missed": 0
+              }
+            }
+          },
+          {
+            "name": "parseBatchResponse",
+            "desc": "([BILgraphql/language/OperationDefinition;)Ljava/util/List;",
+            "line": 436,
             "counters": {
               "line": {
                 "covered": 24,
@@ -421,7 +440,7 @@
           {
             "name": "asObject",
             "desc": "(Ljava/lang/Object;)Ljava/util/Map;",
-            "line": 469,
+            "line": 476,
             "counters": {
               "line": {
                 "covered": 2,
@@ -440,7 +459,7 @@
           {
             "name": "startsWithArray",
             "desc": "([B)Z",
-            "line": 476,
+            "line": 483,
             "counters": {
               "line": {
                 "covered": 3,
@@ -459,7 +478,7 @@
           {
             "name": "buildExecutionResult",
             "desc": "(Ljava/util/Map;)Lgraphql/ExecutionResult;",
-            "line": 485,
+            "line": 492,
             "counters": {
               "line": {
                 "covered": 10,
@@ -478,7 +497,7 @@
           {
             "name": "subgraphError",
             "desc": "(Ljava/lang/Object;)Ldev/feddi/federation/app/DefaultSubgraphClient$SubgraphError;",
-            "line": 510,
+            "line": 517,
             "counters": {
               "line": {
                 "covered": 7,
@@ -497,7 +516,7 @@
           {
             "name": "extractErrorMessage",
             "desc": "(Ljava/util/Map;)Ljava/lang/String;",
-            "line": 521,
+            "line": 528,
             "counters": {
               "line": {
                 "covered": 8,
@@ -516,7 +535,7 @@
           {
             "name": "emptyResult",
             "desc": "()Lgraphql/ExecutionResult;",
-            "line": 535,
+            "line": 542,
             "counters": {
               "line": {
                 "covered": 3,
@@ -535,7 +554,7 @@
           {
             "name": "lambda$applyHeaders$3",
             "desc": "(Lio/netty/handler/codec/http/HttpHeaders;Ljava/lang/String;)V",
-            "line": 406,
+            "line": 408,
             "counters": {
               "line": {
                 "covered": 1,
@@ -554,7 +573,7 @@
           {
             "name": "lambda$applyHeaders$2",
             "desc": "(Lio/netty/handler/codec/http/HttpHeaders;Ljava/lang/String;)V",
-            "line": 405,
+            "line": 407,
             "counters": {
               "line": {
                 "covered": 1,
@@ -573,7 +592,7 @@
           {
             "name": "lambda$applyHeaders$1",
             "desc": "(Lio/netty/handler/codec/http/HttpHeaders;Ljava/lang/String;)V",
-            "line": 403,
+            "line": 405,
             "counters": {
               "line": {
                 "covered": 1,
@@ -592,7 +611,7 @@
           {
             "name": "lambda$applyHeaders$0",
             "desc": "(Lio/netty/handler/codec/http/HttpHeaders;Ljava/lang/String;)V",
-            "line": 402,
+            "line": 404,
             "counters": {
               "line": {
                 "covered": 1,
@@ -611,7 +630,7 @@
           {
             "name": "lambda$supportsVariableBatching$0",
             "desc": "(Ldev/feddi/federation/app/DefaultSubgraphClient$HttpResponse;Lreactor/core/publisher/SynchronousSink;)V",
-            "line": 375,
+            "line": 377,
             "counters": {
               "line": {
                 "covered": 11,
@@ -630,7 +649,7 @@
           {
             "name": "lambda$supportsVariableBatching$1",
             "desc": "(Ljava/util/Map;)Z",
-            "line": 383,
+            "line": 385,
             "counters": {
               "line": {
                 "covered": 1,
@@ -649,7 +668,7 @@
           {
             "name": "lambda$executeBatch$1",
             "desc": "(Ljava/lang/Throwable;)V",
-            "line": 345,
+            "line": 347,
             "counters": {
               "line": {
                 "covered": 1,
@@ -667,8 +686,8 @@
           },
           {
             "name": "lambda$executeBatch$0",
-            "desc": "(Ljava/util/List;Ldev/feddi/federation/app/DefaultSubgraphClient$HttpResponse;Lreactor/core/publisher/SynchronousSink;)V",
-            "line": 330,
+            "desc": "(Ljava/util/List;Lgraphql/language/OperationDefinition;Ldev/feddi/federation/app/DefaultSubgraphClient$HttpResponse;Lreactor/core/publisher/SynchronousSink;)V",
+            "line": 332,
             "counters": {
               "line": {
                 "covered": 13,
@@ -685,8 +704,27 @@
             }
           },
           {
-            "name": "lambda$execute$0",
+            "name": "lambda$execute$1",
             "desc": "(Ljava/lang/Throwable;)V",
+            "line": 255,
+            "counters": {
+              "line": {
+                "covered": 1,
+                "missed": 0
+              },
+              "branch": {
+                "covered": 0,
+                "missed": 0
+              },
+              "method": {
+                "covered": 1,
+                "missed": 0
+              }
+            }
+          },
+          {
+            "name": "lambda$execute$0",
+            "desc": "(Lgraphql/language/OperationDefinition;Ldev/feddi/federation/app/DefaultSubgraphClient$HttpResponse;Lreactor/core/publisher/SynchronousSink;)V",
             "line": 254,
             "counters": {
               "line": {
@@ -1918,7 +1956,7 @@
           {
             "name": "&lt;init&gt;",
             "desc": "(Ljava/lang/String;Ljava/util/List;Ljava/util/Map;)V",
-            "line": 540,
+            "line": 547,
             "counters": {
               "line": {
                 "covered": 1,
@@ -1937,7 +1975,7 @@
           {
             "name": "getMessage",
             "desc": "()Ljava/lang/String;",
-            "line": 547,
+            "line": 554,
             "counters": {
               "line": {
                 "covered": 1,
@@ -1956,7 +1994,7 @@
           {
             "name": "getLocations",
             "desc": "()Ljava/util/List;",
-            "line": 552,
+            "line": 559,
             "counters": {
               "line": {
                 "covered": 1,
@@ -1975,7 +2013,7 @@
           {
             "name": "getErrorType",
             "desc": "()Lgraphql/ErrorClassification;",
-            "line": 557,
+            "line": 564,
             "counters": {
               "line": {
                 "covered": 1,
@@ -1994,7 +2032,7 @@
           {
             "name": "getPath",
             "desc": "()Ljava/util/List;",
-            "line": 562,
+            "line": 569,
             "counters": {
               "line": {
                 "covered": 1,
@@ -2013,7 +2051,7 @@
           {
             "name": "getExtensions",
             "desc": "()Ljava/util/Map;",
-            "line": 567,
+            "line": 574,
             "counters": {
               "line": {
                 "covered": 1,
@@ -16959,7 +16997,7 @@
       },
       "dev.feddi.federation.engine.executor.IdentityCache": {
         "line": {
-          "covered": 11,
+          "covered": 14,
           "missed": 1
         },
         "branch": {
@@ -16967,17 +17005,36 @@
           "missed": 1
         },
         "method": {
-          "covered": 2,
+          "covered": 3,
           "missed": 0
         },
         "methods": [
           {
             "name": "&lt;init&gt;",
             "desc": "(Ljava/util/function/Function;)V",
+            "line": 33,
+            "counters": {
+              "line": {
+                "covered": 2,
+                "missed": 0
+              },
+              "branch": {
+                "covered": 0,
+                "missed": 0
+              },
+              "method": {
+                "covered": 1,
+                "missed": 0
+              }
+            }
+          },
+          {
+            "name": "&lt;init&gt;",
+            "desc": "(ILjava/util/function/Function;)V",
             "line": 28,
             "counters": {
               "line": {
-                "covered": 4,
+                "covered": 5,
                 "missed": 0
               },
               "branch": {
@@ -16993,7 +17050,7 @@
           {
             "name": "get",
             "desc": "(Ljava/lang/Object;)Ljava/lang/Object;",
-            "line": 36,
+            "line": 42,
             "counters": {
               "line": {
                 "covered": 7,
@@ -17098,7 +17155,7 @@
           {
             "name": "&lt;init&gt;",
             "desc": "(Ldev/feddi/federation/engine/executor/CompactMap;)V",
-            "line": 229,
+            "line": 326,
             "counters": {
               "line": {
                 "covered": 2,
@@ -17117,7 +17174,7 @@
           {
             "name": "hasNext",
             "desc": "()Z",
-            "line": 235,
+            "line": 332,
             "counters": {
               "line": {
                 "covered": 1,
@@ -17136,7 +17193,7 @@
           {
             "name": "next",
             "desc": "()Ljava/util/Map$Entry;",
-            "line": 240,
+            "line": 337,
             "counters": {
               "line": {
                 "covered": 3,
@@ -17155,7 +17212,7 @@
           {
             "name": "remove",
             "desc": "()V",
-            "line": 249,
+            "line": 346,
             "counters": {
               "line": {
                 "covered": 5,
@@ -18296,7 +18353,7 @@
           {
             "name": "&lt;init&gt;",
             "desc": "(Ljava/lang/String;)V",
-            "line": 1647,
+            "line": 1650,
             "counters": {
               "line": {
                 "covered": 2,
@@ -18315,7 +18372,7 @@
           {
             "name": "&lt;init&gt;",
             "desc": "(Ljava/lang/String;Ljava/lang/Throwable;)V",
-            "line": 1651,
+            "line": 1654,
             "counters": {
               "line": {
                 "covered": 0,
@@ -19043,6 +19100,79 @@
           }
         ]
       },
+      "dev.feddi.federation.engine.executor.CompactMap$Layout": {
+        "line": {
+          "covered": 24,
+          "missed": 0
+        },
+        "branch": {
+          "covered": 20,
+          "missed": 2
+        },
+        "method": {
+          "covered": 3,
+          "missed": 0
+        },
+        "methods": [
+          {
+            "name": "&lt;init&gt;",
+            "desc": "([Ljava/lang/String;)V",
+            "line": 41,
+            "counters": {
+              "line": {
+                "covered": 3,
+                "missed": 0
+              },
+              "branch": {
+                "covered": 0,
+                "missed": 0
+              },
+              "method": {
+                "covered": 1,
+                "missed": 0
+              }
+            }
+          },
+          {
+            "name": "extend",
+            "desc": "(Ldev/feddi/federation/engine/executor/CompactMap;)Ldev/feddi/federation/engine/executor/CompactMap$Layout;",
+            "line": 46,
+            "counters": {
+              "line": {
+                "covered": 17,
+                "missed": 0
+              },
+              "branch": {
+                "covered": 16,
+                "missed": 2
+              },
+              "method": {
+                "covered": 1,
+                "missed": 0
+              }
+            }
+          },
+          {
+            "name": "contains",
+            "desc": "([Ljava/lang/String;ILjava/lang/String;)Z",
+            "line": 71,
+            "counters": {
+              "line": {
+                "covered": 4,
+                "missed": 0
+              },
+              "branch": {
+                "covered": 4,
+                "missed": 0
+              },
+              "method": {
+                "covered": 1,
+                "missed": 0
+              }
+            }
+          }
+        ]
+      },
       "dev.feddi.federation.engine.executor.AliasBatch$Template": {
         "line": {
           "covered": 1,
@@ -19238,7 +19368,118 @@
           {
             "name": "&lt;init&gt;",
             "desc": "(Ljava/util/Set;Lgraphql/schema/GraphQLType;Ldev/feddi/federation/engine/executor/ResponseShape;Ljava/lang/String;)V",
-            "line": 64,
+            "line": 85,
+            "counters": {
+              "line": {
+                "covered": 1,
+                "missed": 0
+              },
+              "branch": {
+                "covered": 0,
+                "missed": 0
+              },
+              "method": {
+                "covered": 1,
+                "missed": 0
+              }
+            }
+          }
+        ]
+      },
+      "dev.feddi.federation.engine.executor.SubgraphSelection": {
+        "line": {
+          "covered": 7,
+          "missed": 0
+        },
+        "branch": {
+          "covered": 6,
+          "missed": 0
+        },
+        "method": {
+          "covered": 5,
+          "missed": 0
+        },
+        "methods": [
+          {
+            "name": "&lt;init&gt;",
+            "desc": "(Ldev/feddi/federation/engine/executor/CompactMap$Layout;[[B[Ldev/feddi/federation/engine/executor/SubgraphSelection;)V",
+            "line": 21,
+            "counters": {
+              "line": {
+                "covered": 1,
+                "missed": 0
+              },
+              "branch": {
+                "covered": 0,
+                "missed": 0
+              },
+              "method": {
+                "covered": 1,
+                "missed": 0
+              }
+            }
+          },
+          {
+            "name": "forOperation",
+            "desc": "(Lgraphql/language/OperationDefinition;)Ldev/feddi/federation/engine/executor/SubgraphSelection;",
+            "line": 32,
+            "counters": {
+              "line": {
+                "covered": 1,
+                "missed": 0
+              },
+              "branch": {
+                "covered": 2,
+                "missed": 0
+              },
+              "method": {
+                "covered": 1,
+                "missed": 0
+              }
+            }
+          },
+          {
+            "name": "matches",
+            "desc": "(I[BI)Z",
+            "line": 37,
+            "counters": {
+              "line": {
+                "covered": 3,
+                "missed": 0
+              },
+              "branch": {
+                "covered": 4,
+                "missed": 0
+              },
+              "method": {
+                "covered": 1,
+                "missed": 0
+              }
+            }
+          },
+          {
+            "name": "lambda$static$0",
+            "desc": "(Lgraphql/language/OperationDefinition;)Ljava/util/Optional;",
+            "line": 29,
+            "counters": {
+              "line": {
+                "covered": 1,
+                "missed": 0
+              },
+              "branch": {
+                "covered": 0,
+                "missed": 0
+              },
+              "method": {
+                "covered": 1,
+                "missed": 0
+              }
+            }
+          },
+          {
+            "name": "&lt;clinit&gt;",
+            "desc": "()V",
+            "line": 27,
             "counters": {
               "line": {
                 "covered": 1,
@@ -19273,7 +19514,7 @@
           {
             "name": "&lt;init&gt;",
             "desc": "(Ljava/lang/String;Ljava/lang/String;Ljava/util/Map;)V",
-            "line": 1567,
+            "line": 1570,
             "counters": {
               "line": {
                 "covered": 1,
@@ -19400,7 +19641,7 @@
           {
             "name": "&lt;init&gt;",
             "desc": "(Ldev/feddi/federation/engine/executor/CompactMap$1;)V",
-            "line": 189,
+            "line": 286,
             "counters": {
               "line": {
                 "covered": 1,
@@ -19419,7 +19660,7 @@
           {
             "name": "hasNext",
             "desc": "()Z",
-            "line": 194,
+            "line": 291,
             "counters": {
               "line": {
                 "covered": 1,
@@ -19438,7 +19679,7 @@
           {
             "name": "next",
             "desc": "()Ljava/lang/Object;",
-            "line": 199,
+            "line": 296,
             "counters": {
               "line": {
                 "covered": 2,
@@ -19473,7 +19714,7 @@
           {
             "name": "&lt;init&gt;",
             "desc": "([BLjava/lang/String;)V",
-            "line": 30,
+            "line": 31,
             "counters": {
               "line": {
                 "covered": 1,
@@ -19508,7 +19749,7 @@
           {
             "name": "&lt;init&gt;",
             "desc": "(Ldev/feddi/federation/engine/executor/Executor;)V",
-            "line": 1615,
+            "line": 1618,
             "counters": {
               "line": {
                 "covered": 2,
@@ -19527,7 +19768,7 @@
           {
             "name": "&lt;init&gt;",
             "desc": "(Ldev/feddi/federation/engine/executor/Executor;ZLjava/util/Map;)V",
-            "line": 1600,
+            "line": 1603,
             "counters": {
               "line": {
                 "covered": 9,
@@ -19546,7 +19787,7 @@
           {
             "name": "isRepeated",
             "desc": "(Ljava/lang/String;Ljava/lang/String;)Z",
-            "line": 1625,
+            "line": 1628,
             "counters": {
               "line": {
                 "covered": 2,
@@ -19565,7 +19806,7 @@
           {
             "name": "merge",
             "desc": "(Ldev/feddi/federation/engine/executor/Executor$StepResult;)V",
-            "line": 1630,
+            "line": 1633,
             "counters": {
               "line": {
                 "covered": 5,
@@ -19584,7 +19825,7 @@
           {
             "name": "getMergedData",
             "desc": "()Ljava/util/Map;",
-            "line": 1638,
+            "line": 1641,
             "counters": {
               "line": {
                 "covered": 1,
@@ -19603,7 +19844,7 @@
           {
             "name": "getErrors",
             "desc": "()Ljava/util/List;",
-            "line": 1639,
+            "line": 1642,
             "counters": {
               "line": {
                 "covered": 1,
@@ -19879,7 +20120,7 @@
           {
             "name": "&lt;init&gt;",
             "desc": "(Ljava/lang/String;Ljava/lang/String;)V",
-            "line": 1658,
+            "line": 1661,
             "counters": {
               "line": {
                 "covered": 1,
@@ -19898,7 +20139,7 @@
           {
             "name": "getMessage",
             "desc": "()Ljava/lang/String;",
-            "line": 1661,
+            "line": 1664,
             "counters": {
               "line": {
                 "covered": 1,
@@ -19917,7 +20158,7 @@
           {
             "name": "getLocations",
             "desc": "()Ljava/util/List;",
-            "line": 1666,
+            "line": 1669,
             "counters": {
               "line": {
                 "covered": 1,
@@ -19936,7 +20177,7 @@
           {
             "name": "getErrorType",
             "desc": "()Lgraphql/ErrorClassification;",
-            "line": 1671,
+            "line": 1674,
             "counters": {
               "line": {
                 "covered": 1,
@@ -19955,7 +20196,7 @@
           {
             "name": "getExtensions",
             "desc": "()Ljava/util/Map;",
-            "line": 1676,
+            "line": 1679,
             "counters": {
               "line": {
                 "covered": 1,
@@ -19975,22 +20216,41 @@
       },
       "dev.feddi.federation.engine.executor.ResponseShape": {
         "line": {
-          "covered": 86,
+          "covered": 97,
           "missed": 3
         },
         "branch": {
-          "covered": 37,
+          "covered": 45,
           "missed": 8
         },
         "method": {
-          "covered": 9,
+          "covered": 10,
           "missed": 0
         },
         "methods": [
           {
+            "name": "positions",
+            "desc": "(Ldev/feddi/federation/engine/executor/CompactMap;)[I",
+            "line": 46,
+            "counters": {
+              "line": {
+                "covered": 11,
+                "missed": 0
+              },
+              "branch": {
+                "covered": 8,
+                "missed": 0
+              },
+              "method": {
+                "covered": 1,
+                "missed": 0
+              }
+            }
+          },
+          {
             "name": "&lt;init&gt;",
             "desc": "(Ljava/util/List;Ljava/util/Set;)V",
-            "line": 69,
+            "line": 90,
             "counters": {
               "line": {
                 "covered": 34,
@@ -20009,7 +20269,7 @@
           {
             "name": "compile",
             "desc": "(Lgraphql/schema/GraphQLSchema;Lgraphql/language/OperationDefinition;)Ldev/feddi/federation/engine/executor/ResponseShape;",
-            "line": 114,
+            "line": 135,
             "counters": {
               "line": {
                 "covered": 5,
@@ -20028,7 +20288,7 @@
           {
             "name": "compile",
             "desc": "(Lgraphql/schema/GraphQLSchema;Lgraphql/schema/GraphQLCompositeType;Ljava/util/List;)Ldev/feddi/federation/engine/executor/ResponseShape;",
-            "line": 126,
+            "line": 147,
             "counters": {
               "line": {
                 "covered": 13,
@@ -20047,7 +20307,7 @@
           {
             "name": "collect",
             "desc": "(Lgraphql/schema/GraphQLSchema;Lgraphql/schema/GraphQLCompositeType;Lgraphql/language/SelectionSet;Ljava/util/Set;Ljava/util/Map;)V",
-            "line": 149,
+            "line": 170,
             "counters": {
               "line": {
                 "covered": 23,
@@ -20066,7 +20326,7 @@
           {
             "name": "possibleTypes",
             "desc": "(Lgraphql/schema/GraphQLSchema;Lgraphql/schema/GraphQLCompositeType;)Ljava/util/Set;",
-            "line": 180,
+            "line": 201,
             "counters": {
               "line": {
                 "covered": 6,
@@ -20085,7 +20345,7 @@
           {
             "name": "keyBytes",
             "desc": "(Ljava/lang/String;)[B",
-            "line": 192,
+            "line": 213,
             "counters": {
               "line": {
                 "covered": 4,
@@ -20104,7 +20364,7 @@
           {
             "name": "lambda$possibleTypes$1",
             "desc": "(Ljava/util/Set;Lgraphql/schema/GraphQLNamedOutputType;)V",
-            "line": 184,
+            "line": 205,
             "counters": {
               "line": {
                 "covered": 1,
@@ -20123,7 +20383,7 @@
           {
             "name": "lambda$possibleTypes$0",
             "desc": "(Ljava/util/Set;Lgraphql/schema/GraphQLObjectType;)V",
-            "line": 183,
+            "line": 204,
             "counters": {
               "line": {
                 "covered": 1,
@@ -20142,7 +20402,7 @@
           {
             "name": "lambda$collect$0",
             "desc": "(Ldev/feddi/federation/engine/executor/ResponseShape$Entry;Lgraphql/schema/GraphQLFieldDefinition;Lgraphql/schema/GraphQLCompositeType;Ljava/lang/String;)Ldev/feddi/federation/engine/executor/ResponseShape$VariantBuilder;",
-            "line": 157,
+            "line": 178,
             "counters": {
               "line": {
                 "covered": 1,
@@ -20177,7 +20437,7 @@
           {
             "name": "&lt;init&gt;",
             "desc": "(Ljava/util/List;Lgraphql/ExecutionResult;Ljava/lang/Throwable;)V",
-            "line": 1589,
+            "line": 1592,
             "counters": {
               "line": {
                 "covered": 1,
@@ -20212,7 +20472,7 @@
           {
             "name": "&lt;init&gt;",
             "desc": "()V",
-            "line": 1450,
+            "line": 1453,
             "counters": {
               "line": {
                 "covered": 2,
@@ -20231,7 +20491,7 @@
           {
             "name": "getRootData",
             "desc": "()Ljava/util/Map;",
-            "line": 1455,
+            "line": 1458,
             "counters": {
               "line": {
                 "covered": 1,
@@ -20250,7 +20510,7 @@
           {
             "name": "getErrors",
             "desc": "()Ljava/util/List;",
-            "line": 1456,
+            "line": 1459,
             "counters": {
               "line": {
                 "covered": 1,
@@ -20269,7 +20529,7 @@
           {
             "name": "setRootData",
             "desc": "(Ljava/util/Map;)V",
-            "line": 1458,
+            "line": 1461,
             "counters": {
               "line": {
                 "covered": 1,
@@ -20288,7 +20548,7 @@
           {
             "name": "addError",
             "desc": "(Lgraphql/GraphQLError;)V",
-            "line": 1459,
+            "line": 1462,
             "counters": {
               "line": {
                 "covered": 1,
@@ -20308,22 +20568,98 @@
       },
       "dev.feddi.federation.engine.executor.CompactMap": {
         "line": {
-          "covered": 73,
-          "missed": 6
+          "covered": 106,
+          "missed": 2
         },
         "branch": {
-          "covered": 37,
+          "covered": 47,
           "missed": 5
         },
         "method": {
-          "covered": 19,
-          "missed": 1
+          "covered": 24,
+          "missed": 0
         },
         "methods": [
           {
             "name": "&lt;init&gt;",
+            "desc": "(Ldev/feddi/federation/engine/executor/CompactMap$Layout;[Ljava/lang/Object;I)V",
+            "line": 81,
+            "counters": {
+              "line": {
+                "covered": 9,
+                "missed": 0
+              },
+              "branch": {
+                "covered": 2,
+                "missed": 0
+              },
+              "method": {
+                "covered": 1,
+                "missed": 0
+              }
+            }
+          },
+          {
+            "name": "layout",
+            "desc": "()Ldev/feddi/federation/engine/executor/CompactMap$Layout;",
+            "line": 94,
+            "counters": {
+              "line": {
+                "covered": 1,
+                "missed": 0
+              },
+              "branch": {
+                "covered": 0,
+                "missed": 0
+              },
+              "method": {
+                "covered": 1,
+                "missed": 0
+              }
+            }
+          },
+          {
+            "name": "appendSelection",
+            "desc": "(Ldev/feddi/federation/engine/executor/CompactMap;)Z",
+            "line": 99,
+            "counters": {
+              "line": {
+                "covered": 12,
+                "missed": 0
+              },
+              "branch": {
+                "covered": 6,
+                "missed": 0
+              },
+              "method": {
+                "covered": 1,
+                "missed": 0
+              }
+            }
+          },
+          {
+            "name": "detachKeys",
             "desc": "()V",
-            "line": 30,
+            "line": 117,
+            "counters": {
+              "line": {
+                "covered": 4,
+                "missed": 0
+              },
+              "branch": {
+                "covered": 2,
+                "missed": 0
+              },
+              "method": {
+                "covered": 1,
+                "missed": 0
+              }
+            }
+          },
+          {
+            "name": "&lt;init&gt;",
+            "desc": "()V",
+            "line": 124,
             "counters": {
               "line": {
                 "covered": 2,
@@ -20342,7 +20678,7 @@
           {
             "name": "&lt;init&gt;",
             "desc": "(I)V",
-            "line": 33,
+            "line": 127,
             "counters": {
               "line": {
                 "covered": 4,
@@ -20361,7 +20697,7 @@
           {
             "name": "&lt;init&gt;",
             "desc": "(Ljava/util/Map;)V",
-            "line": 40,
+            "line": 134,
             "counters": {
               "line": {
                 "covered": 3,
@@ -20380,7 +20716,7 @@
           {
             "name": "indexOf",
             "desc": "(Ljava/lang/Object;)I",
-            "line": 45,
+            "line": 139,
             "counters": {
               "line": {
                 "covered": 9,
@@ -20399,7 +20735,7 @@
           {
             "name": "indexOf",
             "desc": "(Ljava/lang/String;I)I",
-            "line": 64,
+            "line": 158,
             "counters": {
               "line": {
                 "covered": 3,
@@ -20418,7 +20754,7 @@
           {
             "name": "valueAt",
             "desc": "(I)Ljava/lang/Object;",
-            "line": 72,
+            "line": 166,
             "counters": {
               "line": {
                 "covered": 1,
@@ -20437,7 +20773,7 @@
           {
             "name": "setValueAt",
             "desc": "(ILjava/lang/Object;)V",
-            "line": 77,
+            "line": 171,
             "counters": {
               "line": {
                 "covered": 2,
@@ -20456,10 +20792,10 @@
           {
             "name": "append",
             "desc": "(Ljava/lang/String;Ljava/lang/Object;)V",
-            "line": 85,
+            "line": 179,
             "counters": {
               "line": {
-                "covered": 7,
+                "covered": 8,
                 "missed": 0
               },
               "branch": {
@@ -20475,7 +20811,7 @@
           {
             "name": "size",
             "desc": "()I",
-            "line": 96,
+            "line": 191,
             "counters": {
               "line": {
                 "covered": 1,
@@ -20494,7 +20830,7 @@
           {
             "name": "containsKey",
             "desc": "(Ljava/lang/Object;)Z",
-            "line": 101,
+            "line": 196,
             "counters": {
               "line": {
                 "covered": 1,
@@ -20513,7 +20849,7 @@
           {
             "name": "get",
             "desc": "(Ljava/lang/Object;)Ljava/lang/Object;",
-            "line": 106,
+            "line": 201,
             "counters": {
               "line": {
                 "covered": 2,
@@ -20532,7 +20868,7 @@
           {
             "name": "put",
             "desc": "(Ljava/lang/String;Ljava/lang/Object;)Ljava/lang/Object;",
-            "line": 112,
+            "line": 207,
             "counters": {
               "line": {
                 "covered": 8,
@@ -20551,7 +20887,7 @@
           {
             "name": "remove",
             "desc": "(Ljava/lang/Object;)Ljava/lang/Object;",
-            "line": 125,
+            "line": 220,
             "counters": {
               "line": {
                 "covered": 5,
@@ -20570,10 +20906,10 @@
           {
             "name": "removeAt",
             "desc": "(I)V",
-            "line": 135,
+            "line": 230,
             "counters": {
               "line": {
-                "covered": 7,
+                "covered": 8,
                 "missed": 0
               },
               "branch": {
@@ -20589,26 +20925,26 @@
           {
             "name": "clear",
             "desc": "()V",
-            "line": 145,
+            "line": 241,
             "counters": {
               "line": {
-                "covered": 0,
-                "missed": 4
+                "covered": 5,
+                "missed": 0
               },
               "branch": {
                 "covered": 0,
                 "missed": 0
               },
               "method": {
-                "covered": 0,
-                "missed": 1
+                "covered": 1,
+                "missed": 0
               }
             }
           },
           {
             "name": "forEach",
             "desc": "(Ljava/util/function/BiConsumer;)V",
-            "line": 152,
+            "line": 249,
             "counters": {
               "line": {
                 "covered": 3,
@@ -20627,7 +20963,7 @@
           {
             "name": "hashCode",
             "desc": "()I",
-            "line": 159,
+            "line": 256,
             "counters": {
               "line": {
                 "covered": 4,
@@ -20646,7 +20982,7 @@
           {
             "name": "equals",
             "desc": "(Ljava/lang/Object;)Z",
-            "line": 168,
+            "line": 265,
             "counters": {
               "line": {
                 "covered": 9,
@@ -20665,7 +21001,7 @@
           {
             "name": "values",
             "desc": "()Ljava/util/Collection;",
-            "line": 186,
+            "line": 283,
             "counters": {
               "line": {
                 "covered": 1,
@@ -20684,7 +21020,7 @@
           {
             "name": "entrySet",
             "desc": "()Ljava/util/Set;",
-            "line": 216,
+            "line": 313,
             "counters": {
               "line": {
                 "covered": 1,
@@ -20719,7 +21055,7 @@
           {
             "name": "&lt;init&gt;",
             "desc": "(Ldev/feddi/federation/engine/executor/CompactMap;I)V",
-            "line": 261,
+            "line": 358,
             "counters": {
               "line": {
                 "covered": 3,
@@ -20738,7 +21074,7 @@
           {
             "name": "getKey",
             "desc": "()Ljava/lang/String;",
-            "line": 267,
+            "line": 364,
             "counters": {
               "line": {
                 "covered": 1,
@@ -20757,7 +21093,7 @@
           {
             "name": "getValue",
             "desc": "()Ljava/lang/Object;",
-            "line": 272,
+            "line": 369,
             "counters": {
               "line": {
                 "covered": 1,
@@ -20776,7 +21112,7 @@
           {
             "name": "setValue",
             "desc": "(Ljava/lang/Object;)Ljava/lang/Object;",
-            "line": 277,
+            "line": 374,
             "counters": {
               "line": {
                 "covered": 3,
@@ -20795,7 +21131,7 @@
           {
             "name": "equals",
             "desc": "(Ljava/lang/Object;)Z",
-            "line": 284,
+            "line": 381,
             "counters": {
               "line": {
                 "covered": 0,
@@ -20814,7 +21150,7 @@
           {
             "name": "hashCode",
             "desc": "()I",
-            "line": 290,
+            "line": 387,
             "counters": {
               "line": {
                 "covered": 0,
@@ -20833,7 +21169,7 @@
           {
             "name": "toString",
             "desc": "()Ljava/lang/String;",
-            "line": 295,
+            "line": 392,
             "counters": {
               "line": {
                 "covered": 0,
@@ -20869,6 +21205,41 @@
             "name": "&lt;init&gt;",
             "desc": "(Lgraphql/language/OperationDefinition;Ljava/util/List;)V",
             "line": 53,
+            "counters": {
+              "line": {
+                "covered": 1,
+                "missed": 0
+              },
+              "branch": {
+                "covered": 0,
+                "missed": 0
+              },
+              "method": {
+                "covered": 1,
+                "missed": 0
+              }
+            }
+          }
+        ]
+      },
+      "dev.feddi.federation.engine.executor.ResponseShape$Projection": {
+        "line": {
+          "covered": 1,
+          "missed": 0
+        },
+        "branch": {
+          "covered": 0,
+          "missed": 0
+        },
+        "method": {
+          "covered": 1,
+          "missed": 0
+        },
+        "methods": [
+          {
+            "name": "&lt;init&gt;",
+            "desc": "(Ldev/feddi/federation/engine/executor/CompactMap$Layout;[I)V",
+            "line": 42,
             "counters": {
               "line": {
                 "covered": 1,
@@ -21315,7 +21686,7 @@
           {
             "name": "&lt;init&gt;",
             "desc": "(Ljava/lang/String;)V",
-            "line": 201,
+            "line": 222,
             "counters": {
               "line": {
                 "covered": 5,
@@ -21423,7 +21794,7 @@
           {
             "name": "&lt;init&gt;",
             "desc": "(Ljava/util/Map;)V",
-            "line": 1470,
+            "line": 1473,
             "counters": {
               "line": {
                 "covered": 2,
@@ -21442,7 +21813,7 @@
           {
             "name": "&lt;init&gt;",
             "desc": "(Ljava/util/Map;Ljava/util/List;[Lreactor/core/publisher/Sinks$One;)V",
-            "line": 1466,
+            "line": 1469,
             "counters": {
               "line": {
                 "covered": 1,
@@ -21461,7 +21832,7 @@
           {
             "name": "add",
             "desc": "(Ljava/util/Map;I)V",
-            "line": 1475,
+            "line": 1478,
             "counters": {
               "line": {
                 "covered": 4,
@@ -21480,7 +21851,7 @@
           {
             "name": "shareResultWith",
             "desc": "(Lreactor/core/publisher/Sinks$One;)V",
-            "line": 1483,
+            "line": 1486,
             "counters": {
               "line": {
                 "covered": 2,
@@ -21499,7 +21870,7 @@
           {
             "name": "shareResult",
             "desc": "(Lgraphql/ExecutionResult;)V",
-            "line": 1491,
+            "line": 1494,
             "counters": {
               "line": {
                 "covered": 4,
@@ -21518,7 +21889,7 @@
           {
             "name": "shareError",
             "desc": "(Ljava/lang/Throwable;)V",
-            "line": 1498,
+            "line": 1501,
             "counters": {
               "line": {
                 "covered": 3,
@@ -21538,11 +21909,11 @@
       },
       "dev.feddi.federation.engine.executor.ResponseWriter": {
         "line": {
-          "covered": 185,
+          "covered": 186,
           "missed": 1
         },
         "branch": {
-          "covered": 111,
+          "covered": 115,
           "missed": 7
         },
         "method": {
@@ -21670,11 +22041,11 @@
             "line": 207,
             "counters": {
               "line": {
-                "covered": 42,
+                "covered": 43,
                 "missed": 0
               },
               "branch": {
-                "covered": 33,
+                "covered": 37,
                 "missed": 1
               },
               "method": {
@@ -21686,7 +22057,7 @@
           {
             "name": "typename",
             "desc": "(Ljava/util/Map;)Ljava/lang/String;",
-            "line": 267,
+            "line": 268,
             "counters": {
               "line": {
                 "covered": 2,
@@ -21705,7 +22076,7 @@
           {
             "name": "writeAsIs",
             "desc": "(Ljava/lang/Object;)Z",
-            "line": 273,
+            "line": 274,
             "counters": {
               "line": {
                 "covered": 2,
@@ -21724,7 +22095,7 @@
           {
             "name": "writeValue",
             "desc": "(Lgraphql/schema/GraphQLType;Ldev/feddi/federation/engine/executor/ResponseShape;Ljava/lang/Object;Ljava/lang/String;)Z",
-            "line": 283,
+            "line": 284,
             "counters": {
               "line": {
                 "covered": 13,
@@ -21743,7 +22114,7 @@
           {
             "name": "writeInner",
             "desc": "(Lgraphql/schema/GraphQLType;Ldev/feddi/federation/engine/executor/ResponseShape;Ljava/lang/Object;Ljava/lang/String;)Z",
-            "line": 304,
+            "line": 305,
             "counters": {
               "line": {
                 "covered": 21,
@@ -21762,7 +22133,7 @@
           {
             "name": "writeString",
             "desc": "(Ljava/lang/String;)V",
-            "line": 339,
+            "line": 340,
             "counters": {
               "line": {
                 "covered": 9,
@@ -21781,7 +22152,7 @@
           {
             "name": "push",
             "desc": "(Ljava/lang/String;)V",
-            "line": 351,
+            "line": 352,
             "counters": {
               "line": {
                 "covered": 4,
@@ -21800,7 +22171,7 @@
           {
             "name": "pushIndex",
             "desc": "(I)V",
-            "line": 358,
+            "line": 359,
             "counters": {
               "line": {
                 "covered": 4,
@@ -21819,7 +22190,7 @@
           {
             "name": "grow",
             "desc": "()V",
-            "line": 366,
+            "line": 367,
             "counters": {
               "line": {
                 "covered": 3,
@@ -21838,7 +22209,7 @@
           {
             "name": "reportNull",
             "desc": "(Ljava/lang/String;)V",
-            "line": 371,
+            "line": 372,
             "counters": {
               "line": {
                 "covered": 11,
@@ -21857,7 +22228,7 @@
           {
             "name": "hasErrorAtOrBelow",
             "desc": "(Ljava/util/List;Ljava/util/List;)Z",
-            "line": 386,
+            "line": 387,
             "counters": {
               "line": {
                 "covered": 6,
@@ -22116,6 +22487,79 @@
           }
         ]
       },
+      "dev.feddi.federation.engine.executor.SubgraphSelection$Compiler": {
+        "line": {
+          "covered": 24,
+          "missed": 0
+        },
+        "branch": {
+          "covered": 19,
+          "missed": 1
+        },
+        "method": {
+          "covered": 3,
+          "missed": 0
+        },
+        "methods": [
+          {
+            "name": "&lt;init&gt;",
+            "desc": "()V",
+            "line": 42,
+            "counters": {
+              "line": {
+                "covered": 3,
+                "missed": 0
+              },
+              "branch": {
+                "covered": 0,
+                "missed": 0
+              },
+              "method": {
+                "covered": 1,
+                "missed": 0
+              }
+            }
+          },
+          {
+            "name": "compile",
+            "desc": "(Lgraphql/language/SelectionSet;I)Ldev/feddi/federation/engine/executor/SubgraphSelection;",
+            "line": 47,
+            "counters": {
+              "line": {
+                "covered": 21,
+                "missed": 0
+              },
+              "branch": {
+                "covered": 19,
+                "missed": 1
+              },
+              "method": {
+                "covered": 1,
+                "missed": 0
+              }
+            }
+          },
+          {
+            "name": "lambda$compile$0",
+            "desc": "([Ljava/lang/String;Ljava/util/List;)Ldev/feddi/federation/engine/executor/CompactMap$Layout;",
+            "line": 72,
+            "counters": {
+              "line": {
+                "covered": 1,
+                "missed": 0
+              },
+              "branch": {
+                "covered": 0,
+                "missed": 0
+              },
+              "method": {
+                "covered": 1,
+                "missed": 0
+              }
+            }
+          }
+        ]
+      },
       "dev.feddi.federation.engine.executor.IdentityCache$Key": {
         "line": {
           "covered": 3,
@@ -22191,11 +22635,11 @@
       },
       "dev.feddi.federation.engine.executor.Executor": {
         "line": {
-          "covered": 557,
+          "covered": 559,
           "missed": 10
         },
         "branch": {
-          "covered": 337,
+          "covered": 341,
           "missed": 40
         },
         "method": {
@@ -23026,11 +23470,11 @@
             "line": 1330,
             "counters": {
               "line": {
-                "covered": 18,
+                "covered": 20,
                 "missed": 0
               },
               "branch": {
-                "covered": 22,
+                "covered": 26,
                 "missed": 2
               },
               "method": {
@@ -23042,7 +23486,7 @@
           {
             "name": "deepMergeField",
             "desc": "(Ldev/feddi/federation/engine/executor/CompactMap;Ljava/lang/String;Ljava/lang/Object;)V",
-            "line": 1356,
+            "line": 1359,
             "counters": {
               "line": {
                 "covered": 16,
@@ -23061,7 +23505,7 @@
           {
             "name": "lookupWrapperPath",
             "desc": "(Lgraphql/language/OperationDefinition;)Ljava/util/List;",
-            "line": 1382,
+            "line": 1385,
             "counters": {
               "line": {
                 "covered": 1,
@@ -23080,7 +23524,7 @@
           {
             "name": "computeLookupWrapperPath",
             "desc": "(Lgraphql/language/OperationDefinition;)Ljava/util/List;",
-            "line": 1386,
+            "line": 1389,
             "counters": {
               "line": {
                 "covered": 7,
@@ -23099,7 +23543,7 @@
           {
             "name": "unwrapLookup",
             "desc": "(Ljava/util/Map;Ljava/util/List;)Ljava/util/Map;",
-            "line": 1402,
+            "line": 1405,
             "counters": {
               "line": {
                 "covered": 6,
@@ -23118,7 +23562,7 @@
           {
             "name": "getFirstLevelFieldNames",
             "desc": "(Lgraphql/language/OperationDefinition;)Ljava/util/Set;",
-            "line": 1421,
+            "line": 1424,
             "counters": {
               "line": {
                 "covered": 1,
@@ -23137,7 +23581,7 @@
           {
             "name": "computeFirstLevelFieldNames",
             "desc": "(Lgraphql/language/OperationDefinition;)Ljava/util/Set;",
-            "line": 1425,
+            "line": 1428,
             "counters": {
               "line": {
                 "covered": 13,
@@ -23156,7 +23600,7 @@
           {
             "name": "batches",
             "desc": "(Ljava/util/List;Lgraphql/language/OperationDefinition;Ldev/feddi/federation/engine/executor/BatchingOptions;)Ljava/util/List;",
-            "line": 1511,
+            "line": 1514,
             "counters": {
               "line": {
                 "covered": 9,
@@ -23175,7 +23619,7 @@
           {
             "name": "fetchBatch",
             "desc": "(Lgraphql/language/OperationDefinition;Ldev/feddi/federation/engine/executor/SubgraphClient;Ljava/util/List;)Lreactor/core/publisher/Mono;",
-            "line": 1529,
+            "line": 1532,
             "counters": {
               "line": {
                 "covered": 8,
@@ -23194,7 +23638,7 @@
           {
             "name": "fanOut",
             "desc": "(Ldev/feddi/federation/engine/executor/Executor$UniqueEntity;Lgraphql/ExecutionResult;Ljava/util/List;Z)V",
-            "line": 1559,
+            "line": 1562,
             "counters": {
               "line": {
                 "covered": 5,
@@ -23213,7 +23657,7 @@
           {
             "name": "reuse",
             "desc": "(Ljava/util/List;Ljava/util/List;)Lreactor/core/publisher/Mono;",
-            "line": 1572,
+            "line": 1575,
             "counters": {
               "line": {
                 "covered": 4,
@@ -23232,7 +23676,7 @@
           {
             "name": "lambda$reuse$4",
             "desc": "(Ljava/util/List;)Ljava/util/List;",
-            "line": 1583,
+            "line": 1586,
             "counters": {
               "line": {
                 "covered": 3,
@@ -23251,7 +23695,7 @@
           {
             "name": "lambda$reuse$0",
             "desc": "(Ljava/util/List;Ljava/util/List;Ljava/lang/Integer;)Lorg/reactivestreams/Publisher;",
-            "line": 1573,
+            "line": 1576,
             "counters": {
               "line": {
                 "covered": 3,
@@ -23270,7 +23714,7 @@
           {
             "name": "lambda$reuse$2",
             "desc": "(Ljava/util/List;Ljava/lang/Integer;Ljava/lang/Throwable;)Lreactor/core/publisher/Mono;",
-            "line": 1579,
+            "line": 1582,
             "counters": {
               "line": {
                 "covered": 2,
@@ -23289,7 +23733,7 @@
           {
             "name": "lambda$reuse$3",
             "desc": "(Ldev/feddi/federation/engine/executor/Executor$Positions;)Ldev/feddi/federation/engine/executor/Executor$EntityResult;",
-            "line": 1580,
+            "line": 1583,
             "counters": {
               "line": {
                 "covered": 1,
@@ -23308,7 +23752,7 @@
           {
             "name": "lambda$reuse$1",
             "desc": "(Ljava/util/List;Ljava/lang/Integer;Lgraphql/ExecutionResult;)Ljava/util/List;",
-            "line": 1575,
+            "line": 1578,
             "counters": {
               "line": {
                 "covered": 3,
@@ -23327,7 +23771,7 @@
           {
             "name": "lambda$fetchBatch$0",
             "desc": "(Ljava/util/List;Ljava/util/List;)Ljava/util/List;",
-            "line": 1540,
+            "line": 1543,
             "counters": {
               "line": {
                 "covered": 8,
@@ -23346,7 +23790,7 @@
           {
             "name": "lambda$deepMerge$0",
             "desc": "(Ldev/feddi/federation/engine/executor/CompactMap;Ljava/lang/String;Ljava/lang/Object;)V",
-            "line": 1331,
+            "line": 1334,
             "counters": {
               "line": {
                 "covered": 1,
@@ -23879,22 +24323,22 @@
       },
       "dev.feddi.federation.engine.executor.CompactMap$2": {
         "line": {
-          "covered": 2,
-          "missed": 1
+          "covered": 3,
+          "missed": 0
         },
         "branch": {
           "covered": 0,
           "missed": 0
         },
         "method": {
-          "covered": 2,
-          "missed": 1
+          "covered": 3,
+          "missed": 0
         },
         "methods": [
           {
             "name": "&lt;init&gt;",
             "desc": "(Ldev/feddi/federation/engine/executor/CompactMap;)V",
-            "line": 216,
+            "line": 313,
             "counters": {
               "line": {
                 "covered": 1,
@@ -23913,7 +24357,7 @@
           {
             "name": "iterator",
             "desc": "()Ljava/util/Iterator;",
-            "line": 219,
+            "line": 316,
             "counters": {
               "line": {
                 "covered": 1,
@@ -23932,19 +24376,19 @@
           {
             "name": "size",
             "desc": "()I",
-            "line": 224,
+            "line": 321,
             "counters": {
               "line": {
-                "covered": 0,
-                "missed": 1
+                "covered": 1,
+                "missed": 0
               },
               "branch": {
                 "covered": 0,
                 "missed": 0
               },
               "method": {
-                "covered": 0,
-                "missed": 1
+                "covered": 1,
+                "missed": 0
               }
             }
           }
@@ -23967,7 +24411,7 @@
           {
             "name": "&lt;init&gt;",
             "desc": "(Ldev/feddi/federation/engine/executor/CompactMap;)V",
-            "line": 186,
+            "line": 283,
             "counters": {
               "line": {
                 "covered": 1,
@@ -23986,7 +24430,7 @@
           {
             "name": "iterator",
             "desc": "()Ljava/util/Iterator;",
-            "line": 189,
+            "line": 286,
             "counters": {
               "line": {
                 "covered": 1,
@@ -24005,7 +24449,7 @@
           {
             "name": "size",
             "desc": "()I",
-            "line": 209,
+            "line": 306,
             "counters": {
               "line": {
                 "covered": 0,
@@ -24040,7 +24484,7 @@
           {
             "name": "&lt;init&gt;",
             "desc": "(ILjava/util/List;)V",
-            "line": 1463,
+            "line": 1466,
             "counters": {
               "line": {
                 "covered": 1,
@@ -24725,7 +25169,7 @@
           {
             "name": "&lt;init&gt;",
             "desc": "(Ljava/lang/String;Lgraphql/schema/GraphQLFieldDefinition;Ljava/lang/String;)V",
-            "line": 214,
+            "line": 235,
             "counters": {
               "line": {
                 "covered": 7,
@@ -24744,7 +25188,7 @@
           {
             "name": "build",
             "desc": "()Ldev/feddi/federation/engine/executor/ResponseShape$Variant;",
-            "line": 225,
+            "line": 246,
             "counters": {
               "line": {
                 "covered": 2,
@@ -25205,25 +25649,25 @@
       },
       "dev.feddi.federation.engine.executor.JsonTreeReader": {
         "line": {
-          "covered": 194,
-          "missed": 17
+          "covered": 224,
+          "missed": 11
         },
         "branch": {
-          "covered": 116,
-          "missed": 28
+          "covered": 137,
+          "missed": 25
         },
         "method": {
-          "covered": 15,
+          "covered": 18,
           "missed": 0
         },
         "methods": [
           {
             "name": "&lt;init&gt;",
-            "desc": "([B)V",
-            "line": 35,
+            "desc": "([BLgraphql/language/OperationDefinition;)V",
+            "line": 36,
             "counters": {
               "line": {
-                "covered": 4,
+                "covered": 6,
                 "missed": 0
               },
               "branch": {
@@ -25239,15 +25683,34 @@
           {
             "name": "read",
             "desc": "([B)Ljava/lang/Object;",
-            "line": 49,
+            "line": 53,
             "counters": {
               "line": {
-                "covered": 10,
-                "missed": 1
+                "covered": 1,
+                "missed": 0
               },
               "branch": {
-                "covered": 3,
-                "missed": 1
+                "covered": 0,
+                "missed": 0
+              },
+              "method": {
+                "covered": 1,
+                "missed": 0
+              }
+            }
+          },
+          {
+            "name": "read",
+            "desc": "([BLgraphql/language/OperationDefinition;)Ljava/lang/Object;",
+            "line": 59,
+            "counters": {
+              "line": {
+                "covered": 13,
+                "missed": 0
+              },
+              "branch": {
+                "covered": 6,
+                "missed": 0
               },
               "method": {
                 "covered": 1,
@@ -25258,7 +25721,26 @@
           {
             "name": "readSequence",
             "desc": "([B)Ljava/util/List;",
-            "line": 72,
+            "line": 85,
+            "counters": {
+              "line": {
+                "covered": 1,
+                "missed": 0
+              },
+              "branch": {
+                "covered": 0,
+                "missed": 0
+              },
+              "method": {
+                "covered": 1,
+                "missed": 0
+              }
+            }
+          },
+          {
+            "name": "readSequence",
+            "desc": "([BLgraphql/language/OperationDefinition;)Ljava/util/List;",
+            "line": 91,
             "counters": {
               "line": {
                 "covered": 10,
@@ -25276,8 +25758,8 @@
           },
           {
             "name": "readValue",
-            "desc": "(Ljava/lang/String;)Ljava/lang/Object;",
-            "line": 87,
+            "desc": "(Ljava/lang/String;Ldev/feddi/federation/engine/executor/SubgraphSelection;)Ljava/lang/Object;",
+            "line": 107,
             "counters": {
               "line": {
                 "covered": 23,
@@ -25296,7 +25778,7 @@
           {
             "name": "enter",
             "desc": "()V",
-            "line": 131,
+            "line": 151,
             "counters": {
               "line": {
                 "covered": 3,
@@ -25313,16 +25795,35 @@
             }
           },
           {
-            "name": "readObject",
-            "desc": "()Ldev/feddi/federation/engine/executor/CompactMap;",
-            "line": 137,
+            "name": "readSelectedFields",
+            "desc": "(Ldev/feddi/federation/engine/executor/SubgraphSelection;)Ldev/feddi/federation/engine/executor/CompactMap;",
+            "line": 158,
             "counters": {
               "line": {
-                "covered": 19,
-                "missed": 3
+                "covered": 10,
+                "missed": 0
               },
               "branch": {
-                "covered": 7,
+                "covered": 4,
+                "missed": 0
+              },
+              "method": {
+                "covered": 1,
+                "missed": 0
+              }
+            }
+          },
+          {
+            "name": "readObject",
+            "desc": "(Ldev/feddi/federation/engine/executor/SubgraphSelection;)Ldev/feddi/federation/engine/executor/CompactMap;",
+            "line": 173,
+            "counters": {
+              "line": {
+                "covered": 28,
+                "missed": 2
+              },
+              "branch": {
+                "covered": 19,
                 "missed": 3
               },
               "method": {
@@ -25333,8 +25834,8 @@
           },
           {
             "name": "readArray",
-            "desc": "()Ljava/util/List;",
-            "line": 174,
+            "desc": "(Ldev/feddi/federation/engine/executor/SubgraphSelection;)Ljava/util/List;",
+            "line": 223,
             "counters": {
               "line": {
                 "covered": 21,
@@ -25353,7 +25854,7 @@
           {
             "name": "skipString",
             "desc": "()V",
-            "line": 207,
+            "line": 256,
             "counters": {
               "line": {
                 "covered": 11,
@@ -25372,7 +25873,7 @@
           {
             "name": "skipPlainBytes",
             "desc": "([BI)I",
-            "line": 226,
+            "line": 275,
             "counters": {
               "line": {
                 "covered": 11,
@@ -25391,15 +25892,15 @@
           {
             "name": "readName",
             "desc": "()Ljava/lang/String;",
-            "line": 243,
+            "line": 292,
             "counters": {
               "line": {
-                "covered": 20,
-                "missed": 4
+                "covered": 24,
+                "missed": 0
               },
               "branch": {
-                "covered": 8,
-                "missed": 2
+                "covered": 10,
+                "missed": 0
               },
               "method": {
                 "covered": 1,
@@ -25410,7 +25911,7 @@
           {
             "name": "readNumber",
             "desc": "()Ljava/lang/Object;",
-            "line": 275,
+            "line": 324,
             "counters": {
               "line": {
                 "covered": 26,
@@ -25429,7 +25930,7 @@
           {
             "name": "expectLiteral",
             "desc": "(Ljava/lang/String;)V",
-            "line": 320,
+            "line": 369,
             "counters": {
               "line": {
                 "covered": 5,
@@ -25448,7 +25949,7 @@
           {
             "name": "skipWhitespace",
             "desc": "()V",
-            "line": 329,
+            "line": 378,
             "counters": {
               "line": {
                 "covered": 10,
@@ -25467,7 +25968,7 @@
           {
             "name": "decodeString",
             "desc": "([BII)Ljava/lang/String;",
-            "line": 348,
+            "line": 397,
             "counters": {
               "line": {
                 "covered": 20,
@@ -25486,7 +25987,7 @@
           {
             "name": "&lt;clinit&gt;",
             "desc": "()V",
-            "line": 28,
+            "line": 29,
             "counters": {
               "line": {
                 "covered": 1,
