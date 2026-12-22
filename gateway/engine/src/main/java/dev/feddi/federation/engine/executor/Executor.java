@@ -49,6 +49,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 
 /**
  * Executes a query plan against subgraph clients and merges results.
@@ -747,19 +748,19 @@ public final class Executor {
         synchronized (ctx) {
             for (int memberIndex = 0; memberIndex < steps.size(); memberIndex++) {
                 ExecutionStep member = steps.get(memberIndex);
-                List<Map<String, Object>> parentContexts = selectParentContexts(member, ctx);
                 var requirements = LOOKUP_REQUIREMENTS.get(member);
-                for (Map<String, Object> context : parentContexts) {
+                int group = memberIndex;
+                visitParentContexts(member, ctx, context -> {
                     var stepVariables = requirements.variables(context, operationVariables);
                     if (stepVariables == null) {
-                        continue;
+                        return;
                     }
                     if (lacksAny(requiredVariables, stepVariables)) {
                         skipped.add(new EntityResult(List.of(context), null, null));
-                        continue;
+                        return;
                     }
-                    uniqueEntities.computeIfAbsent(stepVariables, UniqueEntity::new).add(context, memberIndex);
-                }
+                    uniqueEntities.computeIfAbsent(stepVariables, UniqueEntity::new).add(context, group);
+                });
             }
             if (ctx.reuseEntities && client.reusesResults() && !uniqueEntities.isEmpty()) {
                 reuseFetchedObjects(step, ctx, operationVariables, wrapperPath, uniqueEntities, skipped);
@@ -946,7 +947,7 @@ public final class Executor {
             List<Map<String, Object>> objects = new ArrayList<>();
             @SuppressWarnings("unchecked")
             Set<String>[] noTypes = new Set[source.path().size() + 1];
-            collectEntityTargets(ctx.getMergedData(), source.path(), noTypes, 0, objects);
+            visitEntityTargets(ctx.getMergedData(), source.path(), noTypes, 0, objects::add);
             for (Map<String, Object> object : objects) {
                 Map<String, Object> variables = new CompactMap(operationVariables.size() + step.requirements().size());
                 variables.putAll(operationVariables);
@@ -1255,12 +1256,12 @@ public final class Executor {
      * objects at the step's entity path. An absent target must not fall back to unrelated
      * objects that happen to have the same key fields (see #49).
      */
-    private List<Map<String, Object>> selectParentContexts(ExecutionStep step, ExecutionContext ctx) {
+    private void visitParentContexts(ExecutionStep step, ExecutionContext ctx,
+                                     Consumer<Map<String, Object>> visitor) {
         if (step.entityPath() == null) {
             throw new ExecutionException("Repeated step " + step.id() + " has no entity path; "
                 + "execution plans must be created by the OperationPlanner");
         }
-        List<Map<String, Object>> targets = new ArrayList<>();
         // The types required along the path, by depth (looked up once per object)
         @SuppressWarnings("unchecked")
         Set<String>[] pathTypes = new Set[step.entityPath().size() + 1];
@@ -1269,16 +1270,14 @@ public final class Executor {
                 pathTypes[depth] = types;
             }
         });
-        // Read under the lock of the merges, which write into these objects
-        synchronized (ctx) {
-            collectEntityTargets(ctx.getMergedData(), step.entityPath(), pathTypes, 0, targets);
-            if (!step.entityTypes().isEmpty()) {
-                // A lookup for one concrete type (e.g. below "... on Book") skips entities of other types.
-                targets.removeIf(target -> target.get(IntrospectionFields.TYPENAME) instanceof String typename
-                    && !step.entityTypes().contains(typename));
+        // The caller holds the merge lock throughout traversal and lookup preparation.
+        Set<String> entityTypes = step.entityTypes();
+        visitEntityTargets(ctx.getMergedData(), step.entityPath(), pathTypes, 0, entityTypes.isEmpty() ? visitor : target -> {
+            if (!(target.get(IntrospectionFields.TYPENAME) instanceof String typename)
+                || entityTypes.contains(typename)) {
+                visitor.accept(target);
             }
-            return targets;
-        }
+        });
     }
 
     /**
@@ -1286,11 +1285,11 @@ public final class Executor {
      * {@code __typename} is not one of the types required at their position.
      */
     @SuppressWarnings("unchecked")
-    private void collectEntityTargets(Object value, List<String> path, Set<String>[] pathTypes,
-                                      int index, List<Map<String, Object>> targets) {
+    private void visitEntityTargets(Object value, List<String> path, Set<String>[] pathTypes,
+                                    int index, Consumer<Map<String, Object>> visitor) {
         if (value instanceof List<?> list) {
             for (Object item : list) {
-                collectEntityTargets(item, path, pathTypes, index, targets);
+                visitEntityTargets(item, path, pathTypes, index, visitor);
             }
         } else if (value instanceof Map<?, ?> map) {
             Set<String> types = pathTypes[index];
@@ -1299,9 +1298,9 @@ public final class Executor {
                 return;
             }
             if (index == path.size()) {
-                targets.add((Map<String, Object>) map);
+                visitor.accept((Map<String, Object>) map);
             } else {
-                collectEntityTargets(map.get(path.get(index)), path, pathTypes, index + 1, targets);
+                visitEntityTargets(map.get(path.get(index)), path, pathTypes, index + 1, visitor);
             }
         }
     }
