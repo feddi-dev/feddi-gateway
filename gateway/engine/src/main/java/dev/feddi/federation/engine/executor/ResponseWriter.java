@@ -304,11 +304,12 @@ public final class ResponseWriter {
     private boolean writeInner(GraphQLType type, @Nullable ResponseShape shape, Object value, String coordinate) {
         if (type instanceof GraphQLList list && value instanceof List<?> items) {
             GraphQLType itemType = list.getWrappedType();
-            data.write((byte) '[');
-            for (int i = 0; i < items.size(); i++) {
-                if (i > 0) {
-                    data.write((byte) ',');
-                }
+            int count = items.size();
+            if (count == 0) {
+                data.write((byte) '[');
+            }
+            for (int i = 0; i < count; i++) {
+                data.write((byte) (i == 0 ? '[' : ','));
                 pushIndex(i);
                 boolean valid = writeValue(itemType, shape, items.get(i), coordinate);
                 depth--;

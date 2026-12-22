@@ -55,6 +55,22 @@ class ResponseWriterTest {
             .endsWith("\"data\":{\"items\":[{\"owner\":{\"title\":\"Core\"}},{\"owner\":null}]}}");
     }
 
+    @Test
+    void nestedListsKeepSeparatorsAndErrorPathsWhenAnItemBubbles() {
+        var schema = SchemaGenerator.createdMockedSchema("type Query { rows: [[Int!]] }");
+        var operation = Parser.parse("{ rows }").getDefinitionsOfType(OperationDefinition.class).getFirst();
+        var shape = ResponseShape.compile(schema, operation);
+        for (var rows : List.of(List.of(), List.of(List.of(), List.of(1), List.of(2, 3)))) {
+            var output = ResponseWriter.write(shape, Map.of("rows", rows), List.of(), null);
+            assertThat(new String(output.json(), StandardCharsets.UTF_8))
+                .isEqualTo(rows.isEmpty() ? "{\"data\":{\"rows\":[]}}" : "{\"data\":{\"rows\":[[],[1],[2,3]]}}");
+        }
+        var rows = List.of(List.of(1), java.util.Arrays.asList(2, null), List.of(3));
+        var output = ResponseWriter.write(shape, Map.of("rows", rows), List.of(), null);
+        assertThat(new String(output.json(), StandardCharsets.UTF_8))
+            .contains("\"path\":[\"rows\",1,1]").endsWith("\"data\":{\"rows\":[[1],null,[3]]}}");
+    }
+
     private static String write(String query, List<Object> items) {
         OperationDefinition operation = Parser.parse(query).getDefinitionsOfType(OperationDefinition.class).get(0);
         ResponseWriter.Output output = ResponseWriter.write(ResponseShape.compile(SCHEMA, operation),
