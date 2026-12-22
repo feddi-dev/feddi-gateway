@@ -88,3 +88,9 @@ passed. Engine Checkstyle passed.
 `9049a27` with the vector module enabled measured 5,529 vs 5,488 requests/s for PR #143.
 CPU fell 3.6%, p95 fell 6.3% and p50 rose 3.5%. Keep it experimental. The single direct
 comparison measured 5,463 vs 5,614 requests/s for Fusion 16.8.2 .NET 11 Native AOT.
+
+## 19. Load generator capacity, December 21, 2026
+
+[Four measurements on one AWS host](19-load-generator.md) showed that increasing k6 from
+two to four hardware threads lifted feddi from 5,476 to 6,102 requests/s and Fusion from
+5,636 to 6,577. Use the four-thread profile for future internal throughput comparisons.

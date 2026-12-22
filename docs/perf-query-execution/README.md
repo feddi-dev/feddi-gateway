@@ -2,6 +2,10 @@
 
 ## Latest results
 
+[Load generator capacity](19-load-generator.md). Four k6 hardware threads exposed
+6,102 requests/s on main and 6,577 on Fusion 16.8.2 Native AOT. The original two-thread
+allocation limited both gateways. Compare results only within the same profile.
+
 [Vector scanning and follow-up measurements](18-vector-scanning.md) on a separate experimental
 branch reduced heavy-query p95 by 6.3% and CPU per request by 3.6% across four runs per build.
 Median latency increased 3.5%. The default scanner remains unchanged on main.
