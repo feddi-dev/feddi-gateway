@@ -6,7 +6,7 @@ import java.util.function.Function;
 
 /**
  * Values computed from plan objects, cached by instance: plans are cached and immutable, so the same instances are
- * executed again and again. Bounded like {@link OperationTexts}: when it exceeds {@link #MAX_ENTRIES} it is cleared
+ * executed again and again. Bounded like {@link OperationTexts}: when it reaches its capacity it is cleared
  * (objects of replaced plans would otherwise stay referenced forever).
  */
 final class IdentityCache<K, V> {
@@ -27,8 +27,14 @@ final class IdentityCache<K, V> {
 
     private final Map<Key, V> values = new ConcurrentHashMap<>();
     private final Function<K, V> compute;
+    private final int capacity;
 
     IdentityCache(Function<K, V> compute) {
+        this(MAX_ENTRIES, compute);
+    }
+
+    IdentityCache(int capacity, Function<K, V> compute) {
+        this.capacity = capacity;
         this.compute = compute;
     }
 
@@ -37,7 +43,7 @@ final class IdentityCache<K, V> {
         V value = values.get(key);
         if (value == null) {
             value = compute.apply(object);
-            if (values.size() >= MAX_ENTRIES) {
+            if (values.size() >= capacity) {
                 values.clear();
             }
             values.put(key, value);

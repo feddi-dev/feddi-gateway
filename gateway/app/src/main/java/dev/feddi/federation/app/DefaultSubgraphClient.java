@@ -249,14 +249,16 @@ public class DefaultSubgraphClient implements SubgraphClient {
             }
         }
 
-        return post(OperationTexts.requestBody(operation, variables != null ? variables : Map.of()), false, context,
-            this::readResult)
+        byte[] body = OperationTexts.requestBody(operation, variables != null ? variables : Map.of());
+        return this.<ExecutionResult>post(body, false, context,
+            (response, sink) -> readResult(operation, response, sink))
             .doOnError(e -> log.error("[{}] Subgraph call exception: {}", subgraphName, e.getMessage(), e))
             .contextWrite(CACHE_CONTEXT);
     }
 
     /** Reads a subgraph's response to a request: its result, or an error for a failed request. */
-    private void readResult(HttpResponse response, SynchronousSink<ExecutionResult> sink) {
+    private void readResult(OperationDefinition operation, HttpResponse response,
+                            SynchronousSink<ExecutionResult> sink) {
         if (response.body().length == 0) {
             if (response.ok()) {
                 sink.next(emptyResult());
@@ -269,7 +271,7 @@ public class DefaultSubgraphClient implements SubgraphClient {
         Map<String, Object> body;
         try {
             @SuppressWarnings("unchecked")
-            Map<String, Object> object = JsonTreeReader.read(response.body()) instanceof Map<?, ?> map
+            Map<String, Object> object = JsonTreeReader.read(response.body(), operation) instanceof Map<?, ?> map
                 ? (Map<String, Object>) map : null;
             body = object;
         } catch (IOException e) {
@@ -334,7 +336,7 @@ public class DefaultSubgraphClient implements SubgraphClient {
                     return;
                 }
                 try {
-                    sink.next(parseBatchResponse(response.body(), variableSets.size()).stream()
+                    sink.next(parseBatchResponse(response.body(), variableSets.size(), operation).stream()
                         .map(this::buildExecutionResult)
                         .toList());
                 } catch (IllegalArgumentException e) {
@@ -426,10 +428,15 @@ public class DefaultSubgraphClient implements SubgraphClient {
      * @throws IllegalArgumentException if the body is not a valid batch response of the expected size
      */
     static List<Map<String, Object>> parseBatchResponse(byte[] body, int expected) {
+        return parseBatchResponse(body, expected, null);
+    }
+
+    private static List<Map<String, Object>> parseBatchResponse(byte[] body, int expected,
+                                                                @Nullable OperationDefinition operation) {
         List<Map<String, Object>> responses = new ArrayList<>(expected);
         try {
             if (startsWithArray(body)) {
-                if (!(JsonTreeReader.read(body) instanceof List<?> array)) {
+                if (!(JsonTreeReader.read(body, operation) instanceof List<?> array)) {
                     throw new IllegalArgumentException("not a JSON array");
                 }
                 for (Object item : array) {
@@ -438,7 +445,7 @@ public class DefaultSubgraphClient implements SubgraphClient {
             } else {
                 @SuppressWarnings("unchecked")
                 Map<String, Object>[] ordered = new Map[expected];
-                for (Object line : JsonTreeReader.readSequence(body)) {
+                for (Object line : JsonTreeReader.readSequence(body, operation)) {
                     Map<String, Object> response = asObject(line);
                     Object index = response.get("variableIndex");
                     if (!(index instanceof Number number) || number.intValue() < 0 || number.intValue() >= expected) {

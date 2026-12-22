@@ -22,12 +22,106 @@ import java.util.function.BiConsumer;
  */
 public final class CompactMap extends AbstractMap<String, @Nullable Object> {
 
+    static final int DEFAULT_CAPACITY = 8;
+
     private String[] keys;
     private @Nullable Object[] values;
     private int size;
+    private @Nullable Layout layout;
+
+    /** A verified, ordered set of response keys. Never stores response data. */
+    static final class Layout {
+        // Bound the names and the length of the single extension chain retained by a cached layout.
+        static final int MAX_KEY_LENGTH = 128;
+        static final int MAX_MERGED_FIELDS = 32;
+        final String[] keys;
+        // Keep one bounded merge transition. Different orders and overlapping fields use deepMerge.
+        private volatile @Nullable Layout extension;
+
+        Layout(String[] keys) {
+            this.keys = keys;
+        }
+
+        private @Nullable Layout extend(CompactMap source) {
+            Layout known = extension;
+            int total = keys.length + source.size;
+            if (known != null) {
+                // Copied and reused lookup results may have private keys. Check the actual suffix.
+                return total == known.keys.length
+                    && Arrays.equals(known.keys, keys.length, total, source.keys, 0, source.size) ? known : null;
+            }
+            if (total > MAX_MERGED_FIELDS || source.size == 0) {
+                return null;
+            }
+            for (int i = 0; i < source.size; i++) {
+                String name = source.keys[i];
+                if (name.length() > MAX_KEY_LENGTH || contains(keys, keys.length, name)
+                    || contains(source.keys, i, name)) {
+                    return null;
+                }
+            }
+            String[] combined = Arrays.copyOf(keys, total);
+            System.arraycopy(source.keys, 0, combined, keys.length, source.size);
+            Layout result = new Layout(combined);
+            extension = result;
+            return result;
+        }
+
+        private static boolean contains(String[] keys, int length, String key) {
+            for (int i = 0; i < length; i++) {
+                if (key.equals(keys[i])) {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
+    /** Only a complete match shares keys. A partial match owns its prefix and can resume ordinary parsing. */
+    CompactMap(Layout layout, Object[] values, int size) {
+        this.values = values;
+        this.size = size;
+        if (size == layout.keys.length) {
+            this.layout = layout;
+            keys = layout.keys;
+        } else {
+            keys = new String[values.length];
+            System.arraycopy(layout.keys, 0, keys, 0, size);
+        }
+    }
+
+    @Nullable Layout layout() {
+        return layout;
+    }
+
+    /** Disjoint selections can append their values in wire order without looking up any fields. */
+    boolean appendSelection(CompactMap source) {
+        if (layout == null) {
+            return false;
+        }
+        Layout next = layout.extend(source);
+        if (next == null) {
+            return false;
+        }
+        if (values.length < next.keys.length) {
+            values = Arrays.copyOf(values, Math.max(size * 2, next.keys.length));
+        }
+        System.arraycopy(source.values, 0, values, size, source.size);
+        layout = next;
+        keys = next.keys;
+        size = keys.length;
+        return true;
+    }
+
+    private void detachKeys() {
+        if (layout != null) {
+            keys = Arrays.copyOf(keys, values.length);
+            layout = null;
+        }
+    }
 
     public CompactMap() {
-        this(8);
+        this(DEFAULT_CAPACITY);
     }
 
     public CompactMap(int capacity) {
@@ -82,6 +176,7 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
      * distinct, such as a parsed JSON object.
      */
     void append(String key, @Nullable Object value) {
+        detachKeys();
         if (size == keys.length) {
             keys = Arrays.copyOf(keys, size * 2);
             values = Arrays.copyOf(values, size * 2);
@@ -132,6 +227,7 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
     }
 
     private void removeAt(int index) {
+        detachKeys();
         int moved = size - index - 1;
         System.arraycopy(keys, index + 1, keys, index, moved);
         System.arraycopy(values, index + 1, values, index, moved);
@@ -142,6 +238,7 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
 
     @Override
     public void clear() {
+        detachKeys();
         Arrays.fill(keys, 0, size, null);
         Arrays.fill(values, 0, size, null);
         size = 0;

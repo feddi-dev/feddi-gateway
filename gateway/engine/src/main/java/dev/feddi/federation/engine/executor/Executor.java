@@ -1328,6 +1328,9 @@ public final class Executor {
     @SuppressWarnings("unchecked")
     static void deepMerge(Map<String, Object> target, Map<String, Object> source) {
         if (target instanceof CompactMap compactTarget) {
+            if (source instanceof CompactMap row && compactTarget.appendSelection(row)) {
+                return;
+            }
             source.forEach((key, incoming) -> deepMergeField(compactTarget, key, incoming));
             return;
         }

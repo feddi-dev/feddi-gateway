@@ -1,6 +1,7 @@
 package dev.feddi.federation.engine.executor;
 
 import dev.feddi.federation.engine.IntrospectionFields;
+import graphql.language.OperationDefinition;
 import jdk.incubator.vector.ByteVector;
 import org.jspecify.annotations.Nullable;
 
@@ -31,12 +32,15 @@ public final class JsonTreeReader {
     }
 
     private final byte[] in;
+    private final @Nullable SubgraphSelection data;
+    private int envelopeDepth = 1;
     private int pos;
     private Object[] stack = new Object[64];
     private int stackSize;
     private int depth;
 
-    private JsonTreeReader(byte[] in) {
+    private JsonTreeReader(byte[] in, @Nullable OperationDefinition operation) {
+        data = SubgraphSelection.forOperation(operation);
         this.in = in;
     }
 
@@ -46,13 +50,22 @@ public final class JsonTreeReader {
      * @throws IOException if the bytes are not one JSON value
      */
     public static @Nullable Object read(byte[] json) throws IOException {
-        JsonTreeReader reader = new JsonTreeReader(json);
+        return read(json, null);
+    }
+
+    /** Uses the operation only to predict field order in the GraphQL data object. */
+    public static @Nullable Object read(byte[] json, @Nullable OperationDefinition operation)
+            throws IOException {
+        JsonTreeReader reader = new JsonTreeReader(json, operation);
         try {
             reader.skipWhitespace();
             if (reader.pos >= json.length) {
                 throw new IOException("No JSON value");
             }
-            Object value = reader.readValue(null);
+            if (json[reader.pos] == '[') {
+                reader.envelopeDepth = 2;
+            }
+            Object value = reader.readValue(null, null);
             reader.skipWhitespace();
             if (reader.pos != json.length) {
                 throw new IOException("More than one JSON value at " + reader.pos);
@@ -69,12 +82,18 @@ public final class JsonTreeReader {
      * @throws IOException if the bytes are not JSON values
      */
     public static List<@Nullable Object> readSequence(byte[] json) throws IOException {
-        JsonTreeReader reader = new JsonTreeReader(json);
+        return readSequence(json, null);
+    }
+
+    /** Uses the operation only to predict field order in the GraphQL data object. */
+    public static List<@Nullable Object> readSequence(byte[] json, @Nullable OperationDefinition operation)
+            throws IOException {
+        JsonTreeReader reader = new JsonTreeReader(json, operation);
         List<Object> values = new ArrayList<>();
         try {
             reader.skipWhitespace();
             while (reader.pos < json.length) {
-                values.add(reader.readValue(null));
+                values.add(reader.readValue(null, null));
                 reader.skipWhitespace();
             }
         } catch (ArrayIndexOutOfBoundsException e) {
@@ -83,18 +102,19 @@ public final class JsonTreeReader {
         return values;
     }
 
-    private @Nullable Object readValue(@Nullable String fieldName) throws IOException {
+    private @Nullable Object readValue(@Nullable String fieldName, @Nullable SubgraphSelection selection)
+            throws IOException {
         byte b = in[pos];
         switch (b) {
             case '{' -> {
                 enter();
-                CompactMap object = readObject();
+                CompactMap object = readObject(selection);
                 depth--;
                 return object;
             }
             case '[' -> {
                 enter();
-                List<Object> array = readArray();
+                List<Object> array = readArray(selection);
                 depth--;
                 return array;
             }
@@ -133,14 +153,43 @@ public final class JsonTreeReader {
         }
     }
 
-    private CompactMap readObject() throws IOException {
-        pos++;
-        CompactMap object = new CompactMap();
-        skipWhitespace();
-        if (in[pos] == '}') {
+    /** The first prefix already matched. Stop before the first unexpected delimiter or field. */
+    private CompactMap readSelectedFields(SubgraphSelection selection) throws IOException {
+        CompactMap.Layout layout = selection.layout();
+        Object[] values = new Object[Math.max(CompactMap.DEFAULT_CAPACITY, layout.keys.length)];
+        int index = 0;
+        do {
+            pos += selection.prefixes()[index].length;
+            skipWhitespace();
+            values[index] = readValue(layout.keys[index], selection.children()[index]);
+            index++;
+            skipWhitespace();
+        } while (index < layout.keys.length && selection.matches(index, in, pos));
+        return new CompactMap(layout, values, index);
+    }
+
+    private CompactMap readObject(@Nullable SubgraphSelection selection) throws IOException {
+        CompactMap object;
+        if (selection != null && selection.matches(0, in, pos)) {
+            object = readSelectedFields(selection);
+            if (in[pos] == '}') {
+                pos++;
+                return object;
+            }
+            if (in[pos++] != ',') {
+                throw new IOException("Expected ',' or '}' at " + (pos - 1));
+            }
+            skipWhitespace();
+        } else {
             pos++;
-            return object;
+            skipWhitespace();
+            object = new CompactMap();
+            if (in[pos] == '}') {
+                pos++;
+                return object;
+            }
         }
+        // Continue in wire order without reparsing the prefix.
         while (true) {
             if (in[pos] != '"') {
                 throw new IOException("Expected a field name at " + pos);
@@ -153,7 +202,7 @@ public final class JsonTreeReader {
             skipWhitespace();
             // Field names of one object are distinct in practice (duplicates, which JSON leaves undefined, keep
             // both entries and lookups find the first)
-            object.append(name, readValue(name));
+            object.append(name, readValue(name, name == "data" && depth == envelopeDepth ? data : null));
             skipWhitespace();
             byte next = in[pos++];
             if (next == '}') {
@@ -170,7 +219,7 @@ public final class JsonTreeReader {
      * Reads an array. Its items are collected on a stack shared by all arrays of the document and copied into a list
      * of the right size, instead of growing a list.
      */
-    private List<Object> readArray() throws IOException {
+    private List<Object> readArray(@Nullable SubgraphSelection selection) throws IOException {
         pos++;
         skipWhitespace();
         if (in[pos] == ']') {
@@ -179,7 +228,7 @@ public final class JsonTreeReader {
         }
         int base = stackSize;
         while (true) {
-            Object item = readValue(null);
+            Object item = readValue(null, selection);
             if (stackSize == stack.length) {
                 stack = Arrays.copyOf(stack, stack.length * 2);
             }
