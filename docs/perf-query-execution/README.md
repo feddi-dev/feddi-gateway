@@ -2,6 +2,10 @@
 
 ## Latest results
 
+[Selection-aware response storage](06-progress-log.md#selection-aware-response-storage-december-21-2026)
+improved heavy-query throughput by 3.01% across two AWS pairs. Five-product throughput
+fell 0.75% and heavy-query peak RSS rose 47 MiB. The change remains experimental.
+
 [Vector-only JSON string scanning](06-progress-log.md#vector-only-json-scanner-december-21-2026)
 measured 6,266 vs 6,175 requests/s on main with four k6 hardware threads. In this single
 AWS pair p95 fell 5.1%, estimated CPU per request fell 2.6% and median latency rose 3.5%.

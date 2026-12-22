@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Executors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -117,6 +118,32 @@ class JsonTreeReaderTest {
         Executor.deepMerge(target, source);
         assertThat(target.get("item")).isEqualTo(Map.of("id", 1, "price", 5));
         assertThat(target.get("label")).hasToString("a");
+    }
+
+    @Test
+    void concurrentMergesAndProjectionsDoNotShareValuesOrAssumeTheSameMergeOrder() throws Exception {
+        var op = operation("{ items { id } }");
+        var schema = graphql.schema.idl.SchemaGenerator.createdMockedSchema(
+            "type Query { items: [Item] } type Item { id: Int price: Int stock: Int }");
+        var shape = ResponseShape.compile(schema, operation("{ items { stock price id } }"));
+        try (var pool = Executors.newFixedThreadPool(4)) {
+            var tasks = java.util.stream.IntStream.range(0, 64).mapToObj(id -> pool.submit(() -> {
+                var row = data(op, "{\"items\":[{\"id\":" + id + "}]}");
+                var item = (CompactMap) ((List<?>) row.get("items")).getFirst();
+                CompactMap fields = new CompactMap();
+                fields.put(id % 2 == 0 ? "stock" : "price", id + 1);
+                fields.put(id % 2 == 0 ? "price" : "stock", id + 2);
+                Executor.deepMerge(item, fields);
+                var out = ResponseWriter.write(shape, row, List.of(), null);
+                String expected = "{\"data\":{\"items\":[{\"stock\":" + (id + 1 + id % 2)
+                    + ",\"price\":" + (id + 2 - id % 2) + ",\"id\":" + id + "}]}}";
+                assertThat(new String(out.json(), StandardCharsets.UTF_8)).isEqualTo(expected);
+                return id;
+            })).toList();
+            for (var task : tasks) {
+                task.get();
+            }
+        }
     }
 
     @Test
