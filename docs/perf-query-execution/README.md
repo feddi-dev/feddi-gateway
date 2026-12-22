@@ -2,6 +2,10 @@
 
 ## Latest results
 
+[Post-merge AWS profile](06-progress-log.md#aws-profile-after-pr-145-december-22-2026)
+identifies response list writing and entity traversal as the next experiments.
+The profiled run is diagnostic. Use the paired measurements below for throughput.
+
 [Selection-aware parsing validation](06-progress-log.md#selection-aware-parsing-validation-december-22-2026)
 measured 2.65% higher heavy-query throughput and 2.99% lower p95 across two AWS pairs.
 Five-product throughput fell 0.36%. The [prototype](06-progress-log.md#selection-aware-response-storage-december-21-2026)

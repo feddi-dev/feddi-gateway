@@ -220,3 +220,61 @@ main. CPU per request rose 0.29% and p50 rose 0.70%. The p95 difference changed
 direction (+0.50 ms and −0.62 ms), averaging 14.20 vs 14.27 ms. Monitor small
 queries and memory during rollout. These closed-loop measurements do not establish
 latency at a fixed arrival rate. The earlier Fusion run used the prototype.
+
+## AWS profile after PR 145 (December 22, 2026)
+
+Run `20261222-210516` pinned merged main `fac1dad` and benchmark `98a624a` on a
+c6a.8xlarge. Four gateway threads, four k6 threads and eight subgraph threads
+served the heavy query at 50 concurrent users. After 120 seconds of warm-up,
+the 120-second profiled run sustained 6,392 requests/s, p50 5.16 ms and p95
+19.87 ms. Gateway utilization was 98.19% and k6 utilization was 61.71%.
+All checks passed with zero HTTP failures or dropped iterations. Use separate
+unprofiled pairs to measure improvements. Small queries were outside this run.
+
+### Where the samples landed
+
+The 100 seconds from 21:12:30 UTC contained 12,730 JFR execution samples with
+stacks. Leaf shares identify where Java execution was sampled. Inclusive shares
+include callers and overlap. Neither measures exact elapsed time or native CPU.
+
+- ResponseWriter appeared on 16.58% of stacks. Of all samples, 6.81% pointed to
+  the list separator in `writeInner` through `JsonBuffer.write(byte)`. It appeared
+  in all five 20-second windows (5.6–7.2%). Inlining and sampling bias can charge
+  nearby loop work to this line. Removing a comma write cannot be assumed to save
+  that amount. Integer formatting accounted for another 2.46% of leaf samples.
+- JsonTreeReader leaf methods accounted for 9.28%, led by readValue (4.71%)
+  and readSelectedFields (3.35%). CompactMap.indexOf fell from 6.47% in the
+  December 21 profile to 5.25% here. This is a comparison of sample shares
+  across hosts. Of all samples, 1.93% came from indexOf during target traversal,
+  0.87% from lookup variables and 0.76% from the final type filter.
+- Executor.collectEntityTargets itself accounted for 2.17%, prepare 2.26% and
+  mergeIntoContext 1.32%. Reactor Core accounted for 15.26% of leaf samples,
+  Netty 13.75% and Reactor Netty 2.09%. The scheduler appeared on 63.56% of
+  stacks because it also calls downstream work. That figure cannot be used as
+  the cost of scheduling. Reactor's InnerOperator.currentContext alone was 2.48%.
+- Weighted allocation samples totaled about 174 GB. Subgraph response byte arrays
+  in ByteBufMono.asByteArray led at 20.87%. Selected field arrays and maps were
+  7.77% and 5.56%, raw strings 7.83% and lookup variable maps 5.13%. The 164 young
+  collections paused for 181.49 ms in total (0.18% of the window), longest 1.99 ms.
+  Pause time does not capture allocation bandwidth or all GC CPU costs.
+
+### Ranked experiments
+
+1. **Response list writing, small change.** Test a single loop that emits the
+   opening bracket or separator at the start of each item, with an explicit empty
+   list case. Verify nested lists, item error paths and non-null propagation.
+   If an unprofiled AWS pair shows no gain, drop it. Avoid another integer cache.
+2. **Entity traversal, moderate change.** Apply the final type filter as targets
+   are visited and feed eligible targets directly into lookup preparation.
+   Avoid building and rescanning intermediate lists. Preserve order, missing
+   type behavior, nulls, skipped entities, locking and cross-member deduplication.
+   Position hints and direct single-key grouping were flat in earlier AWS tests.
+3. **Reactive request overhead, larger investigation.** Attribute context walks
+   to concrete operators before changing the chain. Preserve timeouts, cancellation,
+   tracing and context propagation. A broad transport rewrite has weak support
+   from this profile. Direct-buffer parsing also needs safe lifetime management
+   for raw strings retained after the subgraph response is released.
+
+The benchmark archive contains `analysis/Costs.java` and `analysis/costs.txt`.
+From the run directory, reproduce with JDK 25 using
+`java analysis/Costs.java profiles/feddi-constant-31633.jfr`.
