@@ -24,9 +24,12 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
 
     static final int DEFAULT_CAPACITY = 8;
 
-    private String[] keys;
-    private @Nullable Object[] values;
     private static final Object[] EMPTY = new Object[0];
+
+    private String[] keys;
+    // The page owns the first indexedSize fields. Only appended fields occupy values.
+    private int indexedSize;
+    private @Nullable Object[] values;
     private @Nullable IndexedDocument page;
     private int base;
     private int size;
@@ -84,6 +87,7 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
         this.values = EMPTY;
         this.page = page;
         this.base = base;
+        this.indexedSize = size;
         this.size = size;
         this.layout = layout;
         this.keys = layout.keys;
@@ -92,19 +96,22 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
         }
     }
 
-    /** A write detaches just this row. No mutation can move or overwrite another row on the page. */
+    /** Flatten the two ranges when detaching the shared keys for a structural change. */
     private void materialize(int capacity) {
         if (page != null) {
+            Object[] suffix = values;
             values = new Object[Math.max(DEFAULT_CAPACITY, capacity)];
-            for (int i = 0; i < size; i++) {
+            for (int i = 0; i < indexedSize; i++) {
                 values[i] = page.value(base + i);
             }
+            System.arraycopy(suffix, 0, values, indexedSize, size - indexedSize);
+            indexedSize = 0;
             page = null;
         }
     }
 
     boolean writeIndexedString(int index, JsonBuffer buffer) {
-        return page != null && page.writeString(base + index, buffer);
+        return index < indexedSize && page != null && page.writeString(base + index, buffer);
     }
 
     @Nullable Layout layout() {
@@ -120,15 +127,16 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
         if (next == null) {
             return false;
         }
-        materialize(next.keys.length);
-        if (values.length < next.keys.length) {
-            values = Arrays.copyOf(values, Math.max(size * 2, next.keys.length));
+        int offset = size - indexedSize;
+        int required = offset + source.size;
+        if (values.length < required) {
+            values = Arrays.copyOf(values, Math.max(offset * 2, required));
         }
         if (source.page == null) {
-            System.arraycopy(source.values, 0, values, size, source.size);
+            System.arraycopy(source.values, 0, values, offset, source.size);
         } else {
             for (int i = 0; i < source.size; i++) {
-                values[size + i] = source.valueAt(i);
+                values[offset + i] = source.valueAt(i);
             }
         }
         layout = next;
@@ -188,13 +196,16 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
 
     /** The value at an index found with {@link #indexOf(String, int)}. */
     @Nullable Object valueAt(int index) {
-        return page == null ? values[index] : page.value(base + index);
+        return index < indexedSize && page != null ? page.value(base + index) : values[index - indexedSize];
     }
 
     /** Replaces the value at an index found with {@link #indexOf(String, int)}. */
     void setValueAt(int index, @Nullable Object value) {
-        materialize(size);
-        values[index] = value;
+        if (index < indexedSize && page != null) {
+            page.replace(base + index, value);
+        } else {
+            values[index - indexedSize] = value;
+        }
     }
 
     /**

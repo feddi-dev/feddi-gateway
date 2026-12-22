@@ -38,6 +38,11 @@ final class IndexedDocument {
         fields[index] = value;
     }
 
+    void replace(int index, @Nullable Object value) {
+        spans[index] = 0;
+        fields[index] = value;
+    }
+
     @Nullable Object value(int index) {
         Object value = fields[index];
         if (value == null && spans[index] != 0) {

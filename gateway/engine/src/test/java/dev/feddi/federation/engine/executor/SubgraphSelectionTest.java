@@ -272,6 +272,28 @@ class SubgraphSelectionTest {
         assertThat(RawString.decodeAll(a)).isEqualTo(Map.of("a", "first", "b", "second"));
     }
 
+    @Test
+    void repeatedMergesPreserveIndexedFieldsAndAllowChangesInBothRanges() throws Exception {
+        var a = data(operation("{ a }"), "{\"a\":\"first\"}");
+        var b = data(operation("{ b }"), "{\"b\":\"second\"}");
+        var c = new CompactMap();
+        c.put("c", 3);
+        assertThat(a.appendSelection(b)).isTrue();
+        assertThat(a.appendSelection(c)).isTrue();
+        assertThat(a.writeIndexedString(0, new JsonBuffer(32))).isTrue();
+        assertThat(a.writeIndexedString(1, new JsonBuffer(32))).isFalse();
+        var target = data(operation("{ x }"), "{\"x\":true}");
+        assertThat(target.appendSelection(a)).isTrue();
+        a.put("a", null);
+        a.put("b", "changed");
+        assertThat(a.writeIndexedString(0, new JsonBuffer(32))).isFalse();
+        assertThat(a).containsEntry("a", null).containsEntry("b", "changed");
+        a.remove("a");
+        assertThat(a.keySet()).containsExactly("b", "c");
+        assertThat(a).containsEntry("b", "changed").containsEntry("c", 3);
+        assertThat(RawString.decodeAll(target)).isEqualTo(Map.of("x", true, "a", "first", "b", "second", "c", 3));
+    }
+
     private static OperationDefinition operation(String query) {
         return Parser.parse(query).getDefinitionsOfType(OperationDefinition.class).getFirst();
     }
