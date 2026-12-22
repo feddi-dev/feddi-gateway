@@ -45,6 +45,9 @@ dependencies {
 test {
     useJUnitPlatform()
 
+    // Changes to the packaged gateway or its Docker launch command must rerun the suite.
+    inputs.dir("docker").withPathSensitivity(PathSensitivity.RELATIVE)
+
     // Increase timeout for Docker operations
     systemProperty 'junit.jupiter.execution.timeout.default', '10m'
 
