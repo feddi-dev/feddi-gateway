@@ -1,15 +1,15 @@
 {
   "tests": {
     "gateway-engine": {
-      "total": 1858,
-      "passed": 1857,
+      "total": 1859,
+      "passed": 1858,
       "failed": 0,
       "errors": 0,
       "skipped": 1
     },
     "gateway-app-unit": {
-      "total": 122,
-      "passed": 122,
+      "total": 124,
+      "passed": 124,
       "failed": 0,
       "errors": 0,
       "skipped": 0
@@ -22,8 +22,8 @@
       "skipped": 0
     },
     "e2e-tests": {
-      "total": 35,
-      "passed": 35,
+      "total": 36,
+      "passed": 36,
       "failed": 0,
       "errors": 0,
       "skipped": 0
@@ -43,17 +43,17 @@
       "total": 217
     },
     "engine-other": {
-      "total": 1356
+      "total": 1357
     }
   },
   "coverage": {
     "overall": {
       "branch": {
-        "covered": 5271,
-        "missed": 1149
+        "covered": 5267,
+        "missed": 1147
       },
       "line": {
-        "covered": 10086,
+        "covered": 10090,
         "missed": 1080
       },
       "method": {
@@ -2813,15 +2813,15 @@
       },
       "dev.feddi.federation.app.FeddiGatewayApplication": {
         "line": {
-          "covered": 7,
-          "missed": 20
+          "covered": 10,
+          "missed": 21
         },
         "branch": {
-          "covered": 4,
+          "covered": 6,
           "missed": 4
         },
         "method": {
-          "covered": 5,
+          "covered": 6,
           "missed": 1
         },
         "methods": [
@@ -2845,13 +2845,32 @@
             }
           },
           {
+            "name": "requireVectorModule",
+            "desc": "(Ljava/lang/ModuleLayer;)V",
+            "line": 23,
+            "counters": {
+              "line": {
+                "covered": 3,
+                "missed": 0
+              },
+              "branch": {
+                "covered": 2,
+                "missed": 0
+              },
+              "method": {
+                "covered": 1,
+                "missed": 0
+              }
+            }
+          },
+          {
             "name": "main",
             "desc": "([Ljava/lang/String;)V",
-            "line": 24,
+            "line": 29,
             "counters": {
               "line": {
                 "covered": 0,
-                "missed": 20
+                "missed": 21
               },
               "branch": {
                 "covered": 0,
@@ -2866,7 +2885,7 @@
           {
             "name": "ioWorkerCount",
             "desc": "(Ljava/lang/String;I)Ljava/lang/String;",
-            "line": 64,
+            "line": 72,
             "counters": {
               "line": {
                 "covered": 1,
@@ -2885,7 +2904,7 @@
           {
             "name": "getOrLoadConfig",
             "desc": "()Ldev/feddi/federation/app/FeddiGatewayConfigFile;",
-            "line": 68,
+            "line": 76,
             "counters": {
               "line": {
                 "covered": 3,
@@ -2904,7 +2923,7 @@
           {
             "name": "gatewayConfigFile",
             "desc": "()Ldev/feddi/federation/app/FeddiGatewayConfigFile;",
-            "line": 77,
+            "line": 85,
             "counters": {
               "line": {
                 "covered": 1,
@@ -2923,7 +2942,7 @@
           {
             "name": "extensionConfigProvider",
             "desc": "()Ldev/feddi/federation/extension/ExtensionConfigProvider;",
-            "line": 82,
+            "line": 90,
             "counters": {
               "line": {
                 "covered": 1,
@@ -19454,7 +19473,7 @@
           {
             "name": "&lt;init&gt;",
             "desc": "([BLjava/lang/String;)V",
-            "line": 32,
+            "line": 30,
             "counters": {
               "line": {
                 "covered": 1,
@@ -25186,22 +25205,22 @@
       },
       "dev.feddi.federation.engine.executor.JsonTreeReader": {
         "line": {
-          "covered": 193,
-          "missed": 18
+          "covered": 194,
+          "missed": 17
         },
         "branch": {
-          "covered": 122,
-          "missed": 30
+          "covered": 116,
+          "missed": 28
         },
         "method": {
-          "covered": 16,
+          "covered": 15,
           "missed": 0
         },
         "methods": [
           {
             "name": "&lt;init&gt;",
             "desc": "([B)V",
-            "line": 37,
+            "line": 35,
             "counters": {
               "line": {
                 "covered": 4,
@@ -25220,7 +25239,7 @@
           {
             "name": "read",
             "desc": "([B)Ljava/lang/Object;",
-            "line": 51,
+            "line": 49,
             "counters": {
               "line": {
                 "covered": 10,
@@ -25239,7 +25258,7 @@
           {
             "name": "readSequence",
             "desc": "([B)Ljava/util/List;",
-            "line": 74,
+            "line": 72,
             "counters": {
               "line": {
                 "covered": 10,
@@ -25258,7 +25277,7 @@
           {
             "name": "readValue",
             "desc": "(Ljava/lang/String;)Ljava/lang/Object;",
-            "line": 89,
+            "line": 87,
             "counters": {
               "line": {
                 "covered": 23,
@@ -25277,7 +25296,7 @@
           {
             "name": "enter",
             "desc": "()V",
-            "line": 133,
+            "line": 131,
             "counters": {
               "line": {
                 "covered": 3,
@@ -25296,7 +25315,7 @@
           {
             "name": "readObject",
             "desc": "()Ldev/feddi/federation/engine/executor/CompactMap;",
-            "line": 139,
+            "line": 137,
             "counters": {
               "line": {
                 "covered": 19,
@@ -25315,7 +25334,7 @@
           {
             "name": "readArray",
             "desc": "()Ljava/util/List;",
-            "line": 176,
+            "line": 174,
             "counters": {
               "line": {
                 "covered": 21,
@@ -25334,33 +25353,14 @@
           {
             "name": "skipString",
             "desc": "()V",
-            "line": 209,
+            "line": 207,
             "counters": {
               "line": {
-                "covered": 18,
-                "missed": 1
-              },
-              "branch": {
-                "covered": 15,
-                "missed": 1
-              },
-              "method": {
-                "covered": 1,
-                "missed": 0
-              }
-            }
-          },
-          {
-            "name": "hasZeroByte",
-            "desc": "(J)Z",
-            "line": 245,
-            "counters": {
-              "line": {
-                "covered": 1,
+                "covered": 11,
                 "missed": 0
               },
               "branch": {
-                "covered": 2,
+                "covered": 8,
                 "missed": 0
               },
               "method": {
@@ -25370,17 +25370,17 @@
             }
           },
           {
-            "name": "hasControl",
-            "desc": "(J)Z",
-            "line": 250,
+            "name": "skipPlainBytes",
+            "desc": "([BI)I",
+            "line": 226,
             "counters": {
               "line": {
-                "covered": 1,
+                "covered": 11,
                 "missed": 0
               },
               "branch": {
-                "covered": 1,
-                "missed": 1
+                "covered": 4,
+                "missed": 0
               },
               "method": {
                 "covered": 1,
@@ -25391,7 +25391,7 @@
           {
             "name": "readName",
             "desc": "()Ljava/lang/String;",
-            "line": 255,
+            "line": 243,
             "counters": {
               "line": {
                 "covered": 20,
@@ -25410,7 +25410,7 @@
           {
             "name": "readNumber",
             "desc": "()Ljava/lang/Object;",
-            "line": 287,
+            "line": 275,
             "counters": {
               "line": {
                 "covered": 26,
@@ -25429,7 +25429,7 @@
           {
             "name": "expectLiteral",
             "desc": "(Ljava/lang/String;)V",
-            "line": 332,
+            "line": 320,
             "counters": {
               "line": {
                 "covered": 5,
@@ -25448,7 +25448,7 @@
           {
             "name": "skipWhitespace",
             "desc": "()V",
-            "line": 341,
+            "line": 329,
             "counters": {
               "line": {
                 "covered": 10,
@@ -25467,7 +25467,7 @@
           {
             "name": "decodeString",
             "desc": "([BII)Ljava/lang/String;",
-            "line": 360,
+            "line": 348,
             "counters": {
               "line": {
                 "covered": 20,
@@ -25486,10 +25486,10 @@
           {
             "name": "&lt;clinit&gt;",
             "desc": "()V",
-            "line": 30,
+            "line": 28,
             "counters": {
               "line": {
-                "covered": 2,
+                "covered": 1,
                 "missed": 0
               },
               "branch": {
