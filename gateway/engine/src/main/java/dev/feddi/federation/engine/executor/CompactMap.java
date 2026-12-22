@@ -26,6 +26,9 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
 
     private String[] keys;
     private @Nullable Object[] values;
+    private static final Object[] EMPTY = new Object[0];
+    private @Nullable IndexedDocument page;
+    private int base;
     private int size;
     private @Nullable Layout layout;
 
@@ -77,17 +80,31 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
         }
     }
 
-    /** Only a complete match shares keys. A partial match owns its prefix and can resume ordinary parsing. */
-    CompactMap(Layout layout, Object[] values, int size) {
-        this.values = values;
+    CompactMap(Layout layout, IndexedDocument page, int base, int size) {
+        this.values = EMPTY;
+        this.page = page;
+        this.base = base;
         this.size = size;
-        if (size == layout.keys.length) {
-            this.layout = layout;
-            keys = layout.keys;
-        } else {
-            keys = new String[values.length];
-            System.arraycopy(layout.keys, 0, keys, 0, size);
+        this.layout = layout;
+        this.keys = layout.keys;
+        if (size != keys.length) {
+            detachKeys();
         }
+    }
+
+    /** A write detaches just this row. No mutation can move or overwrite another row on the page. */
+    private void materialize(int capacity) {
+        if (page != null) {
+            values = new Object[Math.max(DEFAULT_CAPACITY, capacity)];
+            for (int i = 0; i < size; i++) {
+                values[i] = page.value(base + i);
+            }
+            page = null;
+        }
+    }
+
+    boolean writeIndexedString(int index, JsonBuffer buffer) {
+        return page != null && page.writeString(base + index, buffer);
     }
 
     @Nullable Layout layout() {
@@ -103,10 +120,17 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
         if (next == null) {
             return false;
         }
+        materialize(next.keys.length);
         if (values.length < next.keys.length) {
             values = Arrays.copyOf(values, Math.max(size * 2, next.keys.length));
         }
-        System.arraycopy(source.values, 0, values, size, source.size);
+        if (source.page == null) {
+            System.arraycopy(source.values, 0, values, size, source.size);
+        } else {
+            for (int i = 0; i < source.size; i++) {
+                values[size + i] = source.valueAt(i);
+            }
+        }
         layout = next;
         keys = next.keys;
         size = keys.length;
@@ -114,6 +138,7 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
     }
 
     private void detachKeys() {
+        materialize(size);
         if (layout != null) {
             keys = Arrays.copyOf(keys, values.length);
             layout = null;
@@ -163,11 +188,12 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
 
     /** The value at an index found with {@link #indexOf(String, int)}. */
     @Nullable Object valueAt(int index) {
-        return values[index];
+        return page == null ? values[index] : page.value(base + index);
     }
 
     /** Replaces the value at an index found with {@link #indexOf(String, int)}. */
     void setValueAt(int index, @Nullable Object value) {
+        materialize(size);
         values[index] = value;
     }
 
@@ -199,15 +225,15 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
     @Override
     public @Nullable Object get(@Nullable Object key) {
         int index = indexOf(key);
-        return index < 0 ? null : values[index];
+        return index < 0 ? null : valueAt(index);
     }
 
     @Override
     public @Nullable Object put(String key, @Nullable Object value) {
         int index = indexOf(key);
         if (index >= 0) {
-            Object previous = values[index];
-            values[index] = value;
+            Object previous = valueAt(index);
+            setValueAt(index, value);
             return previous;
         }
         Objects.requireNonNull(key, "map keys cannot be null");
@@ -221,7 +247,7 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
         if (index < 0) {
             return null;
         }
-        Object previous = values[index];
+        Object previous = valueAt(index);
         removeAt(index);
         return previous;
     }
@@ -247,7 +273,7 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
     @Override
     public void forEach(BiConsumer<? super String, ? super @Nullable Object> action) {
         for (int i = 0; i < size; i++) {
-            action.accept(keys[i], values[i]);
+            action.accept(keys[i], valueAt(i));
         }
     }
 
@@ -255,7 +281,7 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
     public int hashCode() {
         int hash = 0;
         for (int i = 0; i < size; i++) {
-            hash += keys[i].hashCode() ^ Objects.hashCode(values[i]);
+            hash += keys[i].hashCode() ^ Objects.hashCode(valueAt(i));
         }
         return hash;
     }
@@ -269,7 +295,7 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
             return false;
         }
         for (int i = 0; i < size; i++) {
-            Object value = values[i];
+            Object value = valueAt(i);
             Object otherValue = map.get(keys[i]);
             if (!Objects.equals(value, otherValue) || otherValue == null && !map.containsKey(keys[i])) {
                 return false;
@@ -296,7 +322,7 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
                         if (next >= size) {
                             throw new NoSuchElementException();
                         }
-                        return values[next++];
+                        return valueAt(next++);
                     }
                 };
             }
@@ -366,13 +392,13 @@ public final class CompactMap extends AbstractMap<String, @Nullable Object> {
 
         @Override
         public @Nullable Object getValue() {
-            return values[index];
+            return valueAt(index);
         }
 
         @Override
         public @Nullable Object setValue(@Nullable Object value) {
-            Object previous = values[index];
-            values[index] = value;
+            Object previous = valueAt(index);
+            setValueAt(index, value);
             return previous;
         }
 

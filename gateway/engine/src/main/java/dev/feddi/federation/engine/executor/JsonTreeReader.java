@@ -33,6 +33,7 @@ public final class JsonTreeReader {
 
     private final byte[] in;
     private final @Nullable SubgraphSelection data;
+    private @Nullable IndexedDocument page;
     private int envelopeDepth = 1;
     private int pos;
     private Object[] stack = new Object[64];
@@ -156,16 +157,27 @@ public final class JsonTreeReader {
     /** The first prefix already matched. Stop before the first unexpected delimiter or field. */
     private CompactMap readSelectedFields(SubgraphSelection selection) throws IOException {
         CompactMap.Layout layout = selection.layout();
-        Object[] values = new Object[Math.max(CompactMap.DEFAULT_CAPACITY, layout.keys.length)];
+        IndexedDocument row = page;
+        if (row == null || !row.fits(layout.keys.length)) {
+            page = row = new IndexedDocument(in, layout.keys.length);
+        }
+        int base = row.reserve(layout.keys.length);
         int index = 0;
         do {
             pos += selection.prefixes()[index].length;
             skipWhitespace();
-            values[index] = readValue(layout.keys[index], selection.children()[index]);
+            String key = layout.keys[index];
+            if (in[pos] == '"' && key != IntrospectionFields.TYPENAME) {
+                int start = pos;
+                skipString();
+                row.string(base + index, start, pos);
+            } else {
+                row.put(base + index, readValue(key, selection.children()[index]));
+            }
             index++;
             skipWhitespace();
         } while (index < layout.keys.length && selection.matches(index, in, pos));
-        return new CompactMap(layout, values, index);
+        return new CompactMap(layout, row, base, index);
     }
 
     private CompactMap readObject(@Nullable SubgraphSelection selection) throws IOException {

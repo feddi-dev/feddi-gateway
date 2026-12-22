@@ -232,13 +232,13 @@ public final class ResponseWriter {
                     }
                 }
             }
-            Object value;
+            Object value = null;
+            int index = -1;
             if (compact != null) {
-                int index = positions == null ? compact.indexOf(keys[i], hint) : positions[i];
+                index = positions == null ? compact.indexOf(keys[i], hint) : positions[i];
                 if (index < 0) {
                     continue;
                 }
-                value = compact.valueAt(index);
                 hint = index + 1;
             } else {
                 value = object.get(keys[i]);
@@ -248,6 +248,12 @@ public final class ResponseWriter {
             }
             data.write(first ? shape.firstKeyBytes[i] : shape.nextKeyBytes[i]);
             first = false;
+            if (compact != null) {
+                if (compact.writeIndexedString(index, data)) {
+                    continue;
+                }
+                value = compact.valueAt(index);
+            }
             push(keys[i]);
             boolean valid = type == null ? writeAsIs(value) : writeValue(type, child, value, coordinate);
             depth--;

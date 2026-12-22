@@ -215,6 +215,63 @@ class SubgraphSelectionTest {
         }
     }
 
+    @Test
+    void indexedRowsKeepTheirValuesAcrossPageBoundariesAndMutations() throws Exception {
+        var op = operation("{ items { id text } next }");
+        String items = IntStream.range(0, 180)
+            .mapToObj(i -> "{\"id\":" + i + ",\"text\":\"v" + i + "\"}")
+            .collect(Collectors.joining(","));
+        var root = data(op, "{\"items\":[" + items + "],\"next\":\"after\"}");
+        var rows = (List<?>) root.get("items");
+        assertThat(root.get("next")).hasToString("after");
+        for (int i = 0; i < rows.size(); i++) {
+            var row = (CompactMap) rows.get(i);
+            assertThat(row.get("id")).isEqualTo(i);
+            assertThat(row.get("text")).hasToString("v" + i);
+            assertThat(row.hashCode()).isEqualTo(new CompactMap(row).hashCode());
+            if (i % 3 == 0) {
+                row.entrySet().iterator().next().setValue(-i);
+                assertThat(row.put("text", "changed")).hasToString("v" + i);
+            } else if (i % 3 == 1) {
+                row.remove("id");
+                row.put("more", i);
+            }
+        }
+        for (int i = 0; i < rows.size(); i++) {
+            var row = (CompactMap) rows.get(i);
+            assertThat(row.get("text")).hasToString(i % 3 == 0 ? "changed" : "v" + i);
+            if (i % 3 == 1) {
+                assertThat(row).doesNotContainKey("id").containsEntry("more", i);
+            } else {
+                assertThat(row.get("id")).isEqualTo(i % 3 == 0 ? -i : i);
+            }
+        }
+    }
+
+    @Test
+    void writesUntouchedStringsFromTheirExactInputSliceThenHonorsUpdates() throws Exception {
+        var op = operation("{ label other }");
+        var shape = ResponseShape.compile(SchemaGenerator.createdMockedSchema(
+            "type Query { label: String! other: String }"), op);
+        String fields = "{\"label\":\"a\\\"b\\u0041☃\",\"other\":null}";
+        var object = data(op, fields);
+        var out = ResponseWriter.write(shape, object, List.of(), null);
+        assertThat(new String(out.json(), StandardCharsets.UTF_8)).isEqualTo("{\"data\":" + fields + "}");
+        assertThat(object.get("label")).hasToString("a\"bA☃");
+        object.setValueAt(0, null);
+        assertThat(new String(ResponseWriter.write(shape, object, List.of(), null).json(), StandardCharsets.UTF_8))
+            .contains("Cannot return null for non-nullable field Query.label.");
+    }
+
+    @Test
+    void bulkMergeCanCopyFromAnIndexedRowInAnotherDocument() throws Exception {
+        var a = data(operation("{ a }"), "{\"a\":\"first\"}");
+        var b = data(operation("{ b }"), "{\"b\":\"second\"}");
+        Executor.deepMerge(a, b);
+        b.clear();
+        assertThat(RawString.decodeAll(a)).isEqualTo(Map.of("a", "first", "b", "second"));
+    }
+
     private static OperationDefinition operation(String query) {
         return Parser.parse(query).getDefinitionsOfType(OperationDefinition.class).getFirst();
     }
