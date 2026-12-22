@@ -167,3 +167,56 @@ rose about 0.8%, and p95 rose 0.17 ms (1.17%). The means describe this host and
 workload. They do not establish performance at equal arrival rates or on all workloads.
 Keep the branch for review. Investigate the extra work on short responses and memory
 cost before rollout. No benchmark-specific execution path was added.
+
+## Selection-aware parsing validation, December 22, 2026
+
+[PR #145](https://github.com/feddi-dev/feddi-gateway/pull/145) compares `99d586e` with
+`dc96663`. Later commits change tests and documentation only. The production version
+bounds the selection cache, separates compilation from parsing, and keeps already
+parsed values when the response stops matching a prediction.
+
+The optimization applies to the built-in GraphQL client. It benefits repeated
+objects with matching field order and disjoint merges. No query text, operation
+name, subgraph or benchmark-specific field controls eligibility. Alternate wire
+ordering, fragments, duplicate selections and oversized selections still use the
+ordinary parser where prediction is unavailable. Custom clients can continue
+returning ordinary maps.
+
+The selection cache holds up to 1,024 operation entries before eviction. Compilation
+considers at most 512 fields per operation, 64 levels, 64 fields per object and 128
+characters per key. Each layout remembers one extension, capped at 32 merged keys.
+These limits affect optimization only. Cached layouts and projections hold field
+metadata. Each row owns its values. Concurrent requests can publish different
+predictions safely because the parser verifies the bytes, merges check the actual
+key suffix, and serialization checks layout identity.
+
+### Paired measurements
+
+One AWS staging c6a.8xlarge, benchmark `98a624a`, default launchers, four hardware
+threads each for k6 and the gateway and eight for .NET subgraphs. Each run used
+50 virtual users and 120 seconds of constant load after warmup. Both workloads
+ran in both orders. All eight runs passed all response checks with no HTTP
+failures or dropped iterations. Run IDs are UTC on December 22.
+
+| Run | Query | Build | Requests/s | p50 ms | p95 ms | CPU ms/request | Peak RSS MiB |
+|---|---|---|---:|---:|---:|---:|---:|
+| 081029 | Heavy | Main | 6,339 | 4.46 | 21.84 | 0.6224 | 1,315 |
+| 083150 | Heavy | PR | 6,470 | 4.46 | 21.26 | 0.6077 | 1,315 |
+| 084122 | Five products | PR | 14,632 | 1.60 | 14.57 | 0.2650 | 1,285 |
+| 084905 | Five products | Main | 14,675 | 1.60 | 14.08 | 0.2647 | 1,295 |
+| 085658 | Five products | Main | 14,701 | 1.59 | 14.46 | 0.2636 | 1,306 |
+| 090442 | Five products | PR | 14,638 | 1.62 | 13.83 | 0.2648 | 1,316 |
+| 091230 | Heavy | PR | 6,552 | 4.56 | 20.52 | 0.5995 | 1,313 |
+| 092025 | Heavy | Main | 6,348 | 4.66 | 21.23 | 0.6200 | 1,323 |
+
+Using arithmetic means of the two runs per build and workload, heavy-query
+throughput rose **2.65%**, CPU per request fell **2.83%**, p50 fell 1.01% and
+p95 fell **2.99%**. Peak RSS averaged 1,314 vs 1,319 MiB. The earlier prototype's
+47 MiB increase did not recur. A short run on one host cannot predict long-term
+memory under high operation churn.
+
+Five-product throughput fell **0.36%**, with both comparisons slightly favoring
+main. CPU per request rose 0.29% and p50 rose 0.70%. The p95 difference changed
+direction (+0.50 ms and −0.62 ms), averaging 14.20 vs 14.27 ms. Monitor small
+queries and memory during rollout. These closed-loop measurements do not establish
+latency at a fixed arrival rate. The earlier Fusion run used the prototype.

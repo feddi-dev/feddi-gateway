@@ -2,9 +2,10 @@
 
 ## Latest results
 
-[Selection-aware response storage](06-progress-log.md#selection-aware-response-storage-december-21-2026)
-improved heavy-query throughput by 3.01% across two AWS pairs. Five-product throughput
-fell 0.75% and heavy-query peak RSS rose 47 MiB. The change remains experimental.
+[Selection-aware parsing validation](06-progress-log.md#selection-aware-parsing-validation-december-22-2026)
+measured 2.65% higher heavy-query throughput and 2.99% lower p95 across two AWS pairs.
+Five-product throughput fell 0.36%. The [prototype](06-progress-log.md#selection-aware-response-storage-december-21-2026)
+showed higher peak RSS, which did not recur with the revised build.
 
 [Vector-only JSON string scanning](06-progress-log.md#vector-only-json-scanner-december-21-2026)
 measured 6,266 vs 6,175 requests/s on main with four k6 hardware threads. In this single
