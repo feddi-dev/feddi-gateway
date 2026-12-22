@@ -3,7 +3,8 @@
 ## Latest results
 
 [Post-merge AWS profile](06-progress-log.md#aws-profile-after-pr-145-december-22-2026)
-identifies response list writing and entity traversal as the next experiments.
+led to [list writing and lookup traversal experiments](06-progress-log.md#list-writing-and-lookup-traversal-december-22-2026).
+Neither improved throughput or CPU efficiency against merged main.
 The profiled run is diagnostic. Use the paired measurements below for throughput.
 
 [Selection-aware parsing validation](06-progress-log.md#selection-aware-parsing-validation-december-22-2026)

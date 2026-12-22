@@ -278,3 +278,33 @@ include callers and overlap. Neither measures exact elapsed time or native CPU.
 The benchmark archive contains `analysis/Costs.java` and `analysis/costs.txt`.
 From the run directory, reproduce with JDK 25 using
 `java analysis/Costs.java profiles/feddi-constant-31633.jfr`.
+
+## List writing and lookup traversal (December 22, 2026)
+
+Keep merged main. We tested each experiment independently from `fac1dad` on one
+AWS c6a.8xlarge with benchmark `98a624a`. Each build ran the heavy query with
+50 concurrent users for 120 measured seconds after warm-up, using four k6,
+four gateway and eight subgraph threads. JFR was off. All checks passed, with
+zero HTTP failures and zero dropped iterations. Gateway utilization was
+98.1–98.3% and k6 utilization was 62.4–63.3%.
+
+| Run in order | Build | Requests/s | p50 ms | p95 ms | Estimated gateway CPU ms/request | Peak RSS MiB |
+|---|---|---:|---:|---:|---:|---:|
+| 20261222-212535 | Main `fac1dad` | 6,554 | 4.416 | 20.965 | 0.5984 | 1,311 |
+| 20261222-214729 | List output `0210f16` | 6,477 | 4.525 | 20.965 | 0.6058 | 1,329 |
+| 20261222-220000 | Lookup traversal `2bd27cb` | 6,462 | 4.418 | 21.397 | 0.6083 | 1,325 |
+
+- `perf/list-output` emitted the opening bracket or separator in the item loop
+  with an explicit empty case. Throughput fell 1.18% and CPU per request rose
+  1.24%. P95 was unchanged. The JFR sample concentration on the separator did
+  not translate to an improvement from this loop change.
+- `perf/visit-lookup-targets` filtered concrete types and prepared lookup variables
+  while visiting targets under the existing merge lock. This removed the temporary
+  target list from lookup preparation. Throughput fell 1.40%, CPU per request
+  rose 1.65% and p95 rose 2.06%.
+
+Both branches passed engine tests and Checkstyle. The list prototype added
+nested lists, empty lists and non-null item error path coverage. We stopped after
+one run per build because neither improved throughput or CPU efficiency. A shared
+baseline and fixed run order leave room for drift. These results do not establish
+a repeatable regression. We skipped small queries and a combined build.
