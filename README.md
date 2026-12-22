@@ -273,7 +273,7 @@ The JSON parser uses the JDK Vector API. The distribution launchers, Docker imag
 tasks enable `jdk.incubator.vector` automatically, even with custom JVM tuning. The JVM prints
 an incubator warning at startup. If you launch the JAR directly, use
 `java --add-modules=jdk.incubator.vector -jar app.jar`. Include the module in custom runtime
-images and check compatibility when upgrading Java.
+images and check compatibility when upgrading Java. The gateway exits at startup if the module is missing.
 
 By default, the launcher configures a 2 GiB heap and lets the JVM touch pages on demand.
 Resident memory can grow with load. To pre-touch the heap at startup and avoid first-touch page faults during requests,

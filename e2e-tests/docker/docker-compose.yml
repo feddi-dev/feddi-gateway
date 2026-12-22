@@ -22,7 +22,7 @@ services:
     build:
       context: ./feddi-gateway
       dockerfile: Dockerfile
-    entrypoint: ["java", "-jar", "app.jar"]
+    command: ["-jar", "app.jar"]
     depends_on:
       products:
         condition: service_healthy

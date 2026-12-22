@@ -84,6 +84,17 @@ class JsonTreeReaderTest {
     }
 
     @Test
+    void rejectsTruncatedStringsAcrossVectorBoundaries() {
+        for (int offset = 0; offset <= 80; offset++) {
+            for (String suffix : List.of("", "\\", "\\\"")) {
+                String json = "\"" + "x".repeat(offset) + suffix;
+                assertThatThrownBy(() -> JsonTreeReader.read(json.getBytes(StandardCharsets.UTF_8)))
+                    .as(json).isInstanceOf(java.io.IOException.class);
+            }
+        }
+    }
+
+    @Test
     void rejectsControlCharactersInStrings() {
         for (int offset = 0; offset <= 80; offset++) {
             String json = "\"" + "x".repeat(offset) + "\t" + "y".repeat(80) + "\"";

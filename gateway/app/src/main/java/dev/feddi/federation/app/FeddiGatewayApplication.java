@@ -20,7 +20,11 @@ public class FeddiGatewayApplication {
     private static FeddiGatewayConfigFile gatewayConfig;
 
     public static void main(String[] args) {
-        // Log version before anything else
+        if (ModuleLayer.boot().findModule("jdk.incubator.vector").isEmpty()) {
+            throw new IllegalStateException("Start the gateway with --add-modules=jdk.incubator.vector before -jar");
+        }
+
+        // Log version before loading configuration
         String version = "dev";
         try (var is = FeddiGatewayApplication.class.getResourceAsStream("/feddi-gateway-version.txt")) {
             if (is != null) version = new String(is.readAllBytes()).trim();

@@ -101,3 +101,20 @@ failures and no dropped iterations. The candidate log confirmed module activatio
 The instance and volume were removed. One pair validates the packaged change and gives
 a directional estimate. It cannot establish a difference between the two vector builds
 or a current gap to Fusion.
+
+### Vector scanner follow-up profile, December 21, 2026
+
+AWS session `20261222-023613` profiled `9583d12` under constant load with four k6
+threads. The run sustained 6,264 requests/s with 100% of checks passing and no HTTP
+failures. Gateway utilization was 99% and k6 utilization was 60%. This single JFR
+run identifies costs. Use the paired runs above to assess throughput changes.
+
+In the 100-second sample starting at 02:42:50 UTC, `JsonTreeReader.readObject`
+accounted for 8.38% of CPU samples and `CompactMap.indexOf` for 6.47%. The two
+backing arrays allocated by the map constructor accounted for 21.06% of sampled
+allocation weight. The October 31 experiment with shared key arrays was slower.
+
+In the simulated fixture, none of the 391 completed objects matched an input object
+after compact JSON serialization in any of the three batching modes. Merging and
+field selection leave little opportunity to copy whole objects in this workload.
+Other queries may preserve subtrees. No passthrough implementation was added.
