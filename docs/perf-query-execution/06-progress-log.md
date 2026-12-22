@@ -74,3 +74,17 @@ gateway timing probes and the heavy query. At 50 users the reader measured 9.29 
 against main at 11.81 and 11.03 ms. The previous regression did not reproduce. The schedule variant
 `ef90659` failed to improve consistently on the reader. Retained the concurrent lookup test and
 kept the execution change and timing probes off the review branch.
+
+### Third-host check and direct lookup coverage
+
+At 50 users, five-product p95 rose 6.5% in one pair and fell 5.2% in reverse order.
+[Third-host measurements](17-product-latency.md#third-host-december-21-2026).
+`17638ac` exercises all ten branches in `directField`. All 26 lookup and batching tests
+passed. Engine Checkstyle passed.
+
+## 18. Optional vector scanning, December 21, 2026
+
+[Run log and comparisons](18-vector-scanning.md). Across four heavy-query runs per build,
+`9049a27` with the vector module enabled measured 5,529 vs 5,488 requests/s for PR #143.
+CPU fell 3.6%, p95 fell 6.3% and p50 rose 3.5%. Keep it experimental. The single direct
+comparison measured 5,463 vs 5,614 requests/s for Fusion 16.8.2 .NET 11 Native AOT.

@@ -95,3 +95,26 @@ that k6 skipped are reported separately above. Local artifacts under
 `feddi-repo/load-testing/feddi-gateway-benchmark-infra/results/20261221-171252/session`
 include the CSV, verification script and k6 workload modifications. The EC2 instance was
 terminated and the root volume was verified absent.
+
+## Third host, December 21, 2026
+
+Two more pairs on a separate c6a.4xlarge used the same five-product query at 50 users.
+The reader at `94a615c` includes the same production change as `de1282c`. The vector
+experiments were disabled and absent from both revisions. The rows are in execution order.
+
+| Run UTC | Revision | Requests/s | p50 ms | p95 ms | CPU ms/request |
+|---|---|---:|---:|---:|---:|
+| 232504 | Main `d47072a` | 13,378 | 2.60 | 10.68 | 0.268 |
+| 233913 | Reader | 13,340 | 2.43 | 11.38 | 0.269 |
+| 234655 | Reader | 13,576 | 2.64 | 10.20 | 0.262 |
+| 235432 | Main `d47072a` | 13,441 | 2.55 | 10.76 | 0.268 |
+
+Reader p95 rose 6.5% in the first pair and fell 5.2% in the second. Median per-run p95
+was 10.79 ms for the reader and 10.72 ms for main. Two pairs cannot establish equivalence
+or a run-order effect. An increase close to the initial 6.8% occurred again in one pair.
+The three hosts show no consistent direction. Monitor small-query p95 during rollout.
+
+All four measurements passed response checks with zero HTTP failures. Artifacts are in the
+local benchmark results under `20261221-201210/session/verified.csv`. Subsequent test-only
+commit `17638ac` added five cases for selection shape and type conditions. In isolation,
+`RequirementReaderTest` covered all ten branches in `directField` according to JaCoCo.

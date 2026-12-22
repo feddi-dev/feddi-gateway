@@ -2,13 +2,18 @@
 
 ## Latest results
 
+[Vector scanning and follow-up measurements](18-vector-scanning.md) on a separate experimental
+branch reduced heavy-query p95 by 6.3% and CPU per request by 3.6% across four runs per build.
+Median latency increased 3.5%. The default scanner remains unchanged on main.
+
 [Single-pass entity lookups and response storage, December 21](16-response-storage.md)
 
 The candidate reader improved median heavy-query throughput from 5,375 to 5,484 requests/s,
 against 5,592 for Fusion 16.8.2 Native AOT. Estimated gateway CPU per request fell 4.7%.
 On the smaller five-product query, throughput was flat and p95 rose from 9.73 to 10.39 ms
 at 50 concurrent users. A [fresh-host comparison](17-product-latency.md) reversed the p95
-ordering. Moving lookup bindings into the schedule showed no consistent improvement.
+ordering. Two more pairs on a third host split (+6.5% and −5.2%). Monitor p95 on rollout.
+Moving lookup bindings into the schedule showed no consistent improvement.
 
 ## Previous release comparison
 

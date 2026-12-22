@@ -3,7 +3,7 @@
 The production change is in [the consolidated reader](https://github.com/feddi-dev/feddi-gateway/commit/de1282c).
 On the heavy query it increased AWS throughput by 2.0%, reduced estimated CPU per request by 4.7%
 and lowered p95 by 7.0%. On the [five-product query](#five-distinct-products), p95 increased 6.8%
-at 50 concurrent users. Review this tradeoff before rollout. The map storage
+at 50 concurrent users in the first session. [Two later hosts](17-product-latency.md) showed mixed results. The map storage
 experiments reduced allocations in isolation but did not justify a change to the map implementation.
 [Skip to the AWS comparison](#cross-mode-check).
 
@@ -163,7 +163,7 @@ None showed enough additional benefit across throughput, CPU and latency to keep
 ### Five distinct products
 
 [Follow-up on a fresh AWS host](17-product-latency.md) found lower reader p95 than main in both
-repeats. The cause of the earlier increase remains unresolved.
+repeats. A third host split the two pairs. The cause of the earlier increase remains unresolved.
 
 A separate k6 workload asks for the five products and their inventory and reviews. The check
 requires five different UPCs and checks the response structure without review authors.
