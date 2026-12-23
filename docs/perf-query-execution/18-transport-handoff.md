@@ -12,7 +12,7 @@ Find a general improvement to throughput and latency for GraphQL federation whil
 |---|---|---|
 | 1 | `perf/context-boundary` at `ede73ce` | Move the per-call Reactor subscriber context cache from DefaultSubgraphClient to the outside of TimeoutAwareSubgraphClient. Test whether the timeout chain benefits from the same cache. |
 | 2 | `perf/static-http-headers` at `5374e31` | Set default JSON headers when configuring the Reactor Netty client. Keep batch Accept, forwarded headers and bean overrides request-specific. |
-| 3 | `perf/netty-subgraph-prototype` | Test direct Netty HTTP/1.1 with one pooled channel per in-flight request on the caller's event loop. Keep HTTPS and off-loop calls on Reactor Netty. Share the response parser, request header logic and timeout wrapper. |
+| 3 | `perf/netty-subgraph-prototype` at `f1adba2` | Test direct Netty HTTP/1.1 with one pooled channel per in-flight request on the caller's event loop. Keep HTTPS and off-loop calls on Reactor Netty. Share the response parser, request header logic and timeout wrapper. |
 
 ## Why these three
 
@@ -59,4 +59,15 @@ Stop clear losses early. Repeat promising or ambiguous results in reverse order.
 
 ## Results
 
-AWS control `20261223-084439` started on `i-0b1b7df8e4b01dfc2`. Measurements pending.
+All three branches passed app tests, the two Spring integration suites and Checkstyle. The direct transport also passed focused checks for oversized responses with and without Content-Length, cancellation and reacquisition with one connection slot.
+
+AWS session on `i-0b1b7df8e4b01dfc2` is in progress. First pass on the heavy query below. Reverse runs and five-product validation are pending.
+
+| Build | Requests/s | p50 ms | p95 ms | CPU ms/request |
+|---|---:|---:|---:|---:|
+| Main | 6,521 | 4.49 | 20.95 | 0.600 |
+| Context | 6,593 | 4.40 | 20.73 | 0.593 |
+| Headers | 6,566 | 4.50 | 20.62 | 0.598 |
+| Direct | 7,234 | 5.63 | 14.69 | 0.520 |
+
+The second direct measurement was 7,159 requests/s, p50 5.69 ms and p95 14.90 ms. The higher median and lower tail latency both repeated. Investigate under matching arrival rates before drawing conclusions about latency at a fixed load.
