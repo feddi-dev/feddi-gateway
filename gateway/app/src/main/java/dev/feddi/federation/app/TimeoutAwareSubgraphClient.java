@@ -47,7 +47,9 @@ public class TimeoutAwareSubgraphClient implements SubgraphClient {
             .name(subgraphName)
             .timeout(timeout, timer())
             .onErrorMap(TimeoutException.class,
-                e -> new SubgraphTimeoutException(subgraphName, timeout, e));
+                e -> new SubgraphTimeoutException(subgraphName, timeout, e))
+            // Cache the subscriber context once for both the timer and the HTTP client.
+            .contextWrite(current -> current);
     }
 
     @Override
@@ -59,7 +61,9 @@ public class TimeoutAwareSubgraphClient implements SubgraphClient {
             .name(subgraphName)
             .timeout(timeout, timer())
             .onErrorMap(TimeoutException.class,
-                e -> new SubgraphTimeoutException(subgraphName, timeout, e));
+                e -> new SubgraphTimeoutException(subgraphName, timeout, e))
+            // Cache the subscriber context once for both the timer and the HTTP client.
+            .contextWrite(current -> current);
     }
 
     /** The event loop of the calling thread as a scheduler, or {@link Schedulers#parallel()} off an event loop. */

@@ -31,7 +31,6 @@ import reactor.core.publisher.SynchronousSink;
 import reactor.netty.ByteBufFlux;
 import reactor.netty.http.client.HttpClient;
 import reactor.netty.transport.AddressUtils;
-import reactor.util.context.Context;
 
 import java.io.IOException;
 import java.net.SocketAddress;
@@ -62,11 +61,6 @@ public class DefaultSubgraphClient implements SubgraphClient {
     private static final String PROBE_VARIABLE = "probe";
     private static final String TRACEPARENT = "traceparent";
     private static final String TRACESTATE = "tracestate";
-    /**
-     * Caches the subscriber context at the end of a subgraph call. Reactor Netty reads the context several times per
-     * request, and each read walks up the whole chain of the gateway's operators otherwise.
-     */
-    private static final Function<Context, Context> CACHE_CONTEXT = context -> context;
 
     private final HttpClient httpClient;
     /** Clients with a connection pool of their own per event loop, or null to use {@link #httpClient} everywhere. */
@@ -252,8 +246,7 @@ public class DefaultSubgraphClient implements SubgraphClient {
         byte[] body = OperationTexts.requestBody(operation, variables != null ? variables : Map.of());
         return this.<ExecutionResult>post(body, false, context,
             (response, sink) -> readResult(operation, response, sink))
-            .doOnError(e -> log.error("[{}] Subgraph call exception: {}", subgraphName, e.getMessage(), e))
-            .contextWrite(CACHE_CONTEXT);
+            .doOnError(e -> log.error("[{}] Subgraph call exception: {}", subgraphName, e.getMessage(), e));
     }
 
     /** Reads a subgraph's response to a request: its result, or an error for a failed request. */
@@ -344,8 +337,7 @@ public class DefaultSubgraphClient implements SubgraphClient {
                         "Subgraph " + subgraphName + " returned an invalid variable batch response: " + e.getMessage(), e));
                 }
             })
-            .doOnError(e -> log.error("[{}] Variable batch exception: {}", subgraphName, e.getMessage(), e))
-            .contextWrite(CACHE_CONTEXT);
+            .doOnError(e -> log.error("[{}] Variable batch exception: {}", subgraphName, e.getMessage(), e));
     }
 
     /**
