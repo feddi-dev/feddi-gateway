@@ -335,3 +335,12 @@ On the heavy query, direct Netty reduced p95 by 28.89% and estimated CPU per req
 3. Confirm the new path with a counter in a diagnostic build. Repeat five products in reverse order and cover a realistic TLS deployment before extrapolating. The existing HTTPS fallback does not exercise direct Netty.
 
 The host was terminated and its root volume deletion verified. No production changes were merged.
+
+## Direct Netty latency follow-up (December 23, 2026)
+
+[Six AWS diagnostics and production plan](19-netty-production-plan.md).
+Direct improved heavy p50 at 25 concurrent users and at equal scheduled request
+counts through 6,100/s. At 50 users the per-user median ranges did not overlap
+(4.57–4.98 ms on main and 5.54–5.73 ms on direct). The increased wait occurs
+before the first response byte. The internal cause remains open. Keep the
+existing client as default and instrument the request path before promotion.

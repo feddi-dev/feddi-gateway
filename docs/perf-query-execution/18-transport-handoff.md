@@ -2,6 +2,8 @@
 
 Handoff for Claude • December 23, 2026 • `feddi-dev/feddi-gateway`
 
+**Start with [the production plan and p50 investigation](19-netty-production-plan.md).** The original benchmark results below remain useful context. The new plan covers the six follow-up runs and release criteria.
+
 ## Goal and current state
 
 Find a general improvement to throughput and latency for GraphQL federation while keeping Spring Boot, WebFlux and user extension beans intact. PR #145 is merged. Use `fac1dad63bba5c02c085769ea5e2a92895b0cec2` as the control. The three experiments share a test-only commit `75a5a05` on top of that control. They are independent until a gain is confirmed.
@@ -82,7 +84,7 @@ On the heavy query, direct Netty reduced p95 by 28.89% and estimated CPU per req
 
 ### Recommended follow-up
 
-1. Compare main and direct on a fresh AWS host at matched request rates below saturation. Check p50, p95, p99, error rates, dropped iterations and k6 headroom. Measure queue wait and subgraph timing to distinguish pool behavior from time in the executor.
+1. Fresh-host comparisons are complete. Instrument the time before the first byte to separate channel wait, subgraph service and event-loop delay. See the production plan for the measurement design.
 2. Review the experimental transport before productizing it. Test idle connection races, cancellation while queued, stale sockets, reload cleanup, body limits, HTTP framing and response errors. Preserve TLS bundles, telemetry, Reactor context and custom Spring beans. Avoid blanket retries of mutations.
 3. Confirm the new path with a counter in a diagnostic build. Repeat five products in reverse order and cover a realistic TLS deployment before extrapolating. The existing HTTPS fallback does not exercise direct Netty.
 
