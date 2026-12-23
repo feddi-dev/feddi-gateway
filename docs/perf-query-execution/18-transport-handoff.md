@@ -6,7 +6,7 @@ Handoff for Claude • December 23, 2026 • `feddi-dev/feddi-gateway`
 
 Find a general improvement to throughput and latency for GraphQL federation while keeping Spring Boot, WebFlux and user extension beans intact. PR #145 is merged. Use `fac1dad63bba5c02c085769ea5e2a92895b0cec2` as the control. The three experiments share a test-only commit `75a5a05` on top of that control. They are independent until a gain is confirmed.
 
-**Coordination.** Codex is running AWS benchmarks. Do not start another run, change the shared checkout or stop the host during the session. Check the results section and `scripts/status.sh` before taking over. Use a separate worktree for review.
+**Status.** All three experiments finished. The host and volume are gone. Start with the results and recommended follow-up below. The direct transport is a prototype.
 
 | Experiment | Branch | What changed |
 |---|---|---|
@@ -61,13 +61,29 @@ Stop clear losses early. Repeat promising or ambiguous results in reverse order.
 
 All three branches passed app tests, the two Spring integration suites and Checkstyle. The direct transport also passed focused checks for oversized responses with and without Content-Length, cancellation and reacquisition with one connection slot.
 
-AWS session on `i-0b1b7df8e4b01dfc2` is in progress. First pass on the heavy query below. Reverse runs and five-product validation are pending.
+## AWS transport results (December 23, 2026)
 
-| Build | Requests/s | p50 ms | p95 ms | CPU ms/request |
-|---|---:|---:|---:|---:|
-| Main | 6,521 | 4.49 | 20.95 | 0.600 |
-| Context | 6,593 | 4.40 | 20.73 | 0.593 |
-| Headers | 6,566 | 4.50 | 20.62 | 0.598 |
-| Direct | 7,234 | 5.63 | 14.69 | 0.520 |
+**Investigate direct Netty further before merging.** Keep main unchanged. The context change had only a 0.09% throughput lead in the second comparison. Static headers were flat overall. Neither warrants stacking yet.
 
-The second direct measurement was 7,159 requests/s, p50 5.69 ms and p95 14.90 ms. The higher median and lower tail latency both repeated. Investigate under matching arrival rates before drawing conclusions about latency at a fixed load.
+All ten measurements used one staging c6a.8xlarge, benchmark `98a624a`, four k6 threads, four gateway threads, eight subgraph threads and 50 concurrent users. Each build had a 120-second warm-up and a 120-second measurement. All checks passed, with zero failed requests and no dropped iterations. JFR was off. CPU is estimated gateway CPU time per request.
+
+| Workload and build | Requests/s | Change | Mean ms | p50 ms | p95 ms | CPU ms/request |
+|---|---:|---:|---:|---:|---:|---:|
+| Heavy, main `fac1dad` | 6,548 | — | 7.35 | 4.47 | 20.81 | 0.5975 |
+| Heavy, context `ede73ce` | 6,587 | +0.59% | 7.31 | 4.44 | 20.69 | 0.5935 |
+| Heavy, headers `5374e31` | 6,533 | −0.24% | 7.37 | 4.57 | 20.60 | 0.5989 |
+| Heavy, direct `f1adba2` | 7,197 | +9.90% | 6.65 | 5.66 | 14.80 | 0.5238 |
+| Five products, main | 14,684 | — | 3.30 | 1.61 | 13.89 | 0.2642 |
+| Five products, direct | 17,704 | +20.57% | 2.71 | 1.37 | 9.83 | 0.2107 |
+
+Heavy rows average two run summaries per build, including the per-run percentiles. The order was main, context, headers, direct, direct, headers, context, main. UTC run IDs with prefix `20261223-` were `084439`, `085340`, `090139`, `090926`, `091715`, `092459`, `093242`, `094027`. Five products used a single pair, main `094808` then direct `095549`. Its result needs replication before rollout. These workloads use plain HTTP subgraphs.
+
+On the heavy query, direct Netty reduced p95 by 28.89% and estimated CPU per request by 12.35%, but **p50 increased 26.47%**. Both runs showed this tradeoff. Five-product p50 fell 14.83% and p95 fell 29.24%. Closed-loop runs complete different amounts of work. The cause of the heavy median increase is open. No fixed-rate latency claim follows from these runs.
+
+### Recommended follow-up
+
+1. Compare main and direct on a fresh AWS host at matched request rates below saturation. Check p50, p95, p99, error rates, dropped iterations and k6 headroom. Measure queue wait and subgraph timing to distinguish pool behavior from time in the executor.
+2. Review the experimental transport before productizing it. Test idle connection races, cancellation while queued, stale sockets, reload cleanup, body limits, HTTP framing and response errors. Preserve TLS bundles, telemetry, Reactor context and custom Spring beans. Avoid blanket retries of mutations.
+3. Confirm the new path with a counter in a diagnostic build. Repeat five products in reverse order and cover a realistic TLS deployment before extrapolating. The existing HTTPS fallback does not exercise direct Netty.
+
+The host was terminated and its root volume deletion verified. No production changes were merged.

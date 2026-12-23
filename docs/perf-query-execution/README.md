@@ -2,6 +2,10 @@
 
 ## Latest results
 
+[Transport experiments and Claude handoff](18-transport-handoff.md) cover the three
+outbound HTTP prototypes. Direct Netty gained 9.90% heavy throughput and reduced
+p95 by 28.89%. Heavy p50 rose 26.47%. Keep the prototype separate pending validation.
+
 [Post-merge AWS profile](06-progress-log.md#aws-profile-after-pr-145-december-22-2026)
 led to [list writing and lookup traversal experiments](06-progress-log.md#list-writing-and-lookup-traversal-december-22-2026).
 Neither improved throughput or CPU efficiency against merged main.
