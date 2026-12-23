@@ -31,6 +31,18 @@ class TimeoutAwareSubgraphClientTest {
     }
 
     @Test
+    void subscribersKeepSeparateContextsAcrossTheTimeoutBoundary() {
+        PerEntitySubgraphClient delegate = (operation, variables, context) -> Mono.deferContextual(view ->
+            Mono.just(ExecutionResultImpl.newExecutionResult().data(view.get("caller")).build()));
+        var client = new TimeoutAwareSubgraphClient(delegate, "catalog", Duration.ofSeconds(5));
+        var call = client.execute(OPERATION, Map.of(), FeddiGatewayRequestContext.empty());
+        for (String caller : java.util.List.of("one", "two")) {
+            var result = call.contextWrite(ctx -> ctx.put("caller", caller)).block();
+            assertThat((Object) result.getData()).isEqualTo(caller);
+        }
+    }
+
+    @Test
     void callStartedOnAnEventLoopTimesOutOnThatLoop() throws Exception {
         PerEntitySubgraphClient slow = (operation, variables, context) -> Mono.never();
         var client = new TimeoutAwareSubgraphClient(slow, "catalog", Duration.ofMillis(50));
