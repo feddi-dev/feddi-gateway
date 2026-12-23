@@ -88,7 +88,8 @@ public class DefaultSubgraphClientFactory implements SubgraphClientFactory {
         return new DefaultSubgraphClient(httpClient,
             loop -> byLoop.computeIfAbsent(loop, l -> client(pool))
                 .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, connectTimeout),
-            url, subgraphName, headerCustomizer, maxResponseBytes, sslContext(subgraphName, config.get(SSL_BUNDLE)));
+            url, subgraphName, headerCustomizer, maxResponseBytes, sslContext(subgraphName, config.get(SSL_BUNDLE)),
+            new DirectSubgraphTransport.Settings(pool.maxConnections(), pool.maxIdleTimeMs(), connectTimeout));
     }
 
     private static HttpClient client(PoolSettings settings) {
