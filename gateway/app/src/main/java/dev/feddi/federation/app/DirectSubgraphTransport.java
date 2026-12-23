@@ -30,6 +30,8 @@ import reactor.netty.http.HttpResources;
 
 import java.net.SocketAddress;
 import java.nio.channels.ClosedChannelException;
+import java.util.ArrayDeque;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
@@ -39,12 +41,23 @@ final class DirectSubgraphTransport {
     }
 
     private final FixedChannelPool pool;
+    private final AdaptiveLimit admission;
+    private final String destination;
+    private final ArrayDeque<Call> pending = new ArrayDeque<>();
+    private int active;
+    private boolean draining;
+    private int windows;
+    private int peakPending;
+    private int calls;
+    private int delayed;
     private final EventLoop loop;
     private final String authority;
     private final String path;
 
     DirectSubgraphTransport(EventLoop loop, SocketAddress address, String authority, String path,
                              Settings settings, int limit, String subgraph) {
+        admission = new AdaptiveLimit(settings.connections(), System.nanoTime());
+        destination = subgraph;
         this.loop = loop;
         this.authority = authority;
         this.path = path;
@@ -66,62 +79,118 @@ final class DirectSubgraphTransport {
 
     Mono<DefaultSubgraphClient.HttpResponse> post(byte[] body, Consumer<HttpHeaders> headers) {
         return Mono.create(sink -> {
-            var call = new Call(sink);
-            sink.onCancel(() -> {
-                if (loop.inEventLoop()) {
-                    call.cancel();
-                } else {
-                    loop.execute(call::cancel);
+            var call = new Call(sink, body, headers);
+            sink.onCancel(() -> onLoop(call::cancel));
+            onLoop(() -> enqueue(call));
+        });
+    }
+
+    private void onLoop(Runnable task) {
+        if (loop.inEventLoop()) {
+            task.run();
+        } else {
+            loop.execute(task);
+        }
+    }
+
+    private void enqueue(Call call) {
+        if (call.done) {
+            return;
+        }
+        if (pending.size() >= 1024) {
+            call.done = true;
+            call.sink.error(new RejectedExecutionException("Subgraph pending request limit exceeded"));
+            return;
+        }
+        call.waited = active >= admission.limit() || !pending.isEmpty();
+        if (call.waited) {
+            delayed++;
+        }
+        calls++;
+        pending.addLast(call);
+        peakPending = Math.max(peakPending, pending.size());
+        drain();
+    }
+
+    private void drain() {
+        if (draining) {
+            return;
+        }
+        draining = true;
+        try {
+            while (active < admission.limit() && !pending.isEmpty()) {
+                Call call = pending.removeFirst();
+                active++;
+                call.admitted = true;
+                call.start = System.nanoTime();
+                acquire(call);
+            }
+        } finally {
+            draining = false;
+        }
+    }
+
+    private void acquire(Call call) {
+        pool.acquire().addListener(acquired -> {
+            if (!acquired.isSuccess()) {
+                call.fail(acquired.cause());
+                return;
+            }
+            Channel channel = (Channel) acquired.getNow();
+            if (call.done) {
+                pool.release(channel);
+                return;
+            }
+            call.channel = channel;
+            var receiver = channel.pipeline().get(Receiver.class);
+            receiver.current = call;
+            var request = new DefaultFullHttpRequest(HttpVersion.HTTP_1_1, HttpMethod.POST, path,
+                Unpooled.wrappedBuffer(call.body));
+            try {
+                request.headers().set(HttpHeaderNames.HOST, authority);
+                call.headers.accept(request.headers());
+                request.headers().remove(HttpHeaderNames.TRANSFER_ENCODING);
+                HttpUtil.setContentLength(request, call.body.length);
+                call.keepAlive = HttpUtil.isKeepAlive(request);
+            } catch (RuntimeException failure) {
+                request.release();
+                call.fail(failure);
+                return;
+            }
+            channel.writeAndFlush(request).addListener(write -> {
+                if (!write.isSuccess()) {
+                    call.fail(write.cause());
                 }
-            });
-            pool.acquire().addListener(acquired -> {
-                if (!acquired.isSuccess()) {
-                    sink.error(acquired.cause());
-                    return;
-                }
-                Channel channel = (Channel) acquired.getNow();
-                if (call.done) {
-                    pool.release(channel);
-                    return;
-                }
-                call.channel = channel;
-                var receiver = channel.pipeline().get(Receiver.class);
-                receiver.current = call;
-                var request = new DefaultFullHttpRequest(HttpVersion.HTTP_1_1, HttpMethod.POST, path,
-                    Unpooled.wrappedBuffer(body));
-                try {
-                    request.headers().set(HttpHeaderNames.HOST, authority);
-                    headers.accept(request.headers());
-                    request.headers().remove(HttpHeaderNames.TRANSFER_ENCODING);
-                    HttpUtil.setContentLength(request, body.length);
-                    call.keepAlive = HttpUtil.isKeepAlive(request);
-                } catch (RuntimeException failure) {
-                    request.release();
-                    call.fail(failure);
-                    return;
-                }
-                channel.writeAndFlush(request).addListener(write -> {
-                    if (!write.isSuccess()) {
-                        call.fail(write.cause());
-                    }
-                });
             });
         });
     }
 
     private final class Call {
         private final MonoSink<DefaultSubgraphClient.HttpResponse> sink;
+        private final byte[] body;
+        private final Consumer<HttpHeaders> headers;
         private @Nullable Channel channel;
         private boolean done;
         private boolean keepAlive;
+        private boolean waited;
+        private boolean admitted;
+        private boolean overloaded;
+        private long start;
 
-        Call(MonoSink<DefaultSubgraphClient.HttpResponse> sink) {
+        Call(MonoSink<DefaultSubgraphClient.HttpResponse> sink, byte[] body, Consumer<HttpHeaders> headers) {
             this.sink = sink;
+            this.body = body;
+            this.headers = headers;
         }
 
         void cancel() {
             if (!done) {
-                release(false);
+                if (admitted) {
+                    release(false);
+                } else {
+                    done = true;
+                    pending.remove(this);
+                }
             }
         }
 
@@ -141,6 +210,16 @@ final class DirectSubgraphTransport {
                 }
                 pool.release(channel);
             }
+            active--;
+            long now = System.nanoTime();
+            if (admission.record(now, now - start, waited, overloaded) && ++windows % 10 == 0) {
+                System.out.println("ADMIT " + destination + " " + loop.hashCode() + " " + admission.limit()
+                    + " " + calls + " " + delayed + " " + peakPending);
+                calls = 0;
+                delayed = 0;
+                peakPending = 0;
+            }
+            drain();
         }
     }
 
@@ -166,6 +245,7 @@ final class DirectSubgraphTransport {
             } else if (response.status().code() >= 200) {
                 // Parsed strings may outlive the channel and its inbound buffers.
                 byte[] bytes = ByteBufUtil.getBytes(response.content());
+                call.overloaded = response.status().code() == 429 || response.status().code() == 503;
                 call.release(call.keepAlive && HttpUtil.isKeepAlive(response));
                 call.sink.success(new DefaultSubgraphClient.HttpResponse(response.status().code(), bytes));
             }

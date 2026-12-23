@@ -54,6 +54,30 @@ class DirectSubgraphTransportTest {
     }
 
     @Test
+    void cancellationRemovesQueuedWorkBeforeItCanReachTheServer() {
+        var arrived = Sinks.<Void>empty();
+        var release = Sinks.<Void>empty();
+        var count = new AtomicInteger();
+        server = HttpServer.create().host("127.0.0.1").port(0).handle((request, response) -> {
+            if (count.incrementAndGet() == 1) {
+                arrived.tryEmitEmpty();
+                return request.receive().then(release.asMono()).then(response.sendString(Mono.just("one")).then());
+            }
+            return request.receive().then(response.sendString(Mono.just("next")).then());
+        }).bindNow();
+        var client = client(100);
+        var first = call(client).toFuture();
+        arrived.asMono().block(Duration.ofSeconds(5));
+        var queued = call(client).subscribe();
+        queued.dispose();
+        var next = call(client).toFuture();
+        release.tryEmitEmpty();
+        assertThat(first).succeedsWithin(Duration.ofSeconds(5));
+        assertThat(next).succeedsWithin(Duration.ofSeconds(5));
+        assertThat(count).hasValue(2);
+    }
+
+    @Test
     void cancellationDiscardsAnInFlightConnectionAndTheNextCallSucceeds() {
         var arrived = Sinks.empty();
         var count = new AtomicInteger();
