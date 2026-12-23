@@ -4,7 +4,7 @@ Claude handoff • December 23, 2026 • `feddi-dev/feddi-gateway`
 
 ## Decision
 
-Keep the current Reactor Netty client as the default during validation. The direct HTTP/1.1 prototype is worth developing behind an opt-in setting. The median improved at equal scheduled rates through 6,100 requests/s and at 25 concurrent users, but worsened at 50. Instrument the wait before the first byte before changing scheduling. A throughput gain alone does not settle the latency tradeoff.
+Keep the current Reactor Netty client as the default during validation. The direct HTTP/1.1 prototype is worth developing behind an opt-in setting. The median improved at equal scheduled rates through 6,100 requests/s and at 25 concurrent users, but worsened at 50. On a fresh host, a per-subgraph concurrency limit mitigated the 50-user slowdown. See the timing and capacity study below for its p95 cost. A throughput gain alone does not settle the latency tradeoff.
 
 Start a clean branch from current main. Review [the prototype diff](https://github.com/feddi-dev/feddi-gateway/compare/fac1dad...f1adba2) and port the tests in `75a5a05` first. Use `f1adba2` on `perf/netty-subgraph-prototype` as the reference implementation. Keep the two earlier tuning branches separate. The [experiment log](18-transport-handoff.md) records the rationale and AWS setup. Read the gateway and load-testing CLAUDE files before starting.
 
@@ -51,9 +51,60 @@ At 50 users, individual user medians ranged from 4.57 to 4.98 ms on main and 5.5
 
 **Interpretation.** The slowdown is real under high closed-loop concurrency. The lower half of the latency distribution worsens while the upper quartile and tail improve. Reducing the long waits saves enough total time for the mean to improve, even as the median rises. Netty finishes more work per second under the same concurrency. At equal scheduled request counts through 6,100/s we saw no median penalty. This supports a load-dependent shift in waiting time. It does not prove whether subgraph queues, channel reuse, the timing of request bursts or event-loop scheduling caused it. Do not claim a fix or a universal 50-user threshold.
 
-**Next diagnostic before changing scheduling.** In a separate build, sample a small fraction of requests on both transports. Use a monotonic clock at gateway entry, each pool acquire start and end, request flush, first response headers, last response byte, completion of parsing, merge and final write. Include event-loop delay and downstream outstanding calls per destination. Correlate on the request's critical path, since parallel subgraph durations overlap. Compare those segments for median and slow requests at 25 and 50 users. Check for overhead with sampling disabled. If pool wait grows, inspect queue discipline. If flush-to-headers grows, isolate subgraph saturation with a controlled downstream. If loop delay grows, test dispatch fairness. Change one factor at a time and retain the 50-user median as an explicit release check.
-
 The six diagnostics passed all HTTP and GraphQL checks. The two arrival-rate runs had the drops listed above. The durable archive under the sibling benchmark results folder contains the session scripts in `20261223-172110/session`. Restore each pair of scripts under the harness's scripts and remote directories using its original name. The custom k6 metrics are required to analyze these runs.
+
+## Reviews concurrency and the heavy-query median
+
+**Finding.** At 50 concurrent users the direct client increased the work reaching already busy subgraphs. Most of the median slowdown we could localize was on the Reviews round trip. Reducing concurrency there moved part of the wait to a gateway connection queue and substantially shortened the time spent waiting downstream. This is a measured mitigation for this workload. It does not identify a single faulty Netty method or prove that every subgraph needs throttling.
+
+### Where time went
+
+Isolated diagnostic branch `perf/trace-transport-wait`, commit `5b6d1cd`. A startup flag selected the Reactor or direct client. Approximately one request in 128 carried an internal sampling marker. Each of four .NET subgraphs returned same-host timestamps at middleware entry and OnStarting. Gateway probes recorded dispatch, header receipt and completed body copy. The intervals include scheduling and buffering. The dispatch timestamp precedes the write, and OnStarting precedes actual transmission. These are not kernel packet timestamps. Exclude the final two seconds and use the preceding 108 seconds of samples. Use the clean, uninstrumented builds for throughput.
+
+| Median Reviews phase, ms | Reactor | Direct | Direct, limit 2 |
+|---|---:|---:|---:|
+| Before dispatch, including acquisition | 0.016 | 0.008 | 0.183 |
+| Dispatch to .NET middleware | 0.196 | 0.332 | 0.094 |
+| Middleware to response starting | 0.337 | 0.337 | 0.331 |
+| Response starting to gateway headers | 0.772 | 1.096 | 0.397 |
+| Whole call through body copy | 1.448 | 2.069 | 1.432 |
+| Sampled gateway requests | 5,552 | 5,727 | 6,118 |
+
+The other three whole-call medians all improved with direct Netty. Accounts went from 0.751 to 0.562 ms, Products from 0.740 to 0.555 ms and Inventory from 0.771 to 0.650 ms. Each sample had all four calls. Their intervals overlap and the medians do not add. The probe uses the existing app handlers and additional benchmark-only middleware. Do not ship it. The data cannot separate .NET scheduling and flushing, socket transit and Netty read scheduling within the response interval.
+
+### Same-host interventions
+
+Staging c6a.8xlarge, benchmark `98a624a`, main `fac1dad` and direct `f1adba2`, 50 users, 120 seconds warm-up and 120 measured. Gateway and k6 each used four hardware threads. Unless specified, subgraphs shared eight threads. Only the Reviews subgraph setting changed in the cap trials. All 16 runs passed checks without HTTP failures or dropped iterations. IDs below have UTC prefix `20261223-`. Two-run rows average the run summaries, including their percentiles.
+
+| Heavy query | Requests/s | p50 ms | p95 ms | Runs |
+|---|---:|---:|---:|---|
+| Main, defaults | 6,558 | 4.488 | 20.72 | 204725, 213509 |
+| Direct, defaults | 7,259 | 5.661 | 14.47 | 202408 |
+| Direct, limit 5 | 7,264 | 5.596 | 14.79 | 205514 |
+| Direct, limit 3 | 7,359 | 5.012 | 15.92 | 211926 |
+| Direct, limit 2 | 7,241 | 4.296 | 17.95 | 210344, 212717 |
+| Main, limit 2 | 6,558 | 4.134 | 21.29 | 215053 |
+| Main, 12 subgraph threads | 6,501 | 3.829 | 23.84 | 203940 |
+| Direct, 12 subgraph threads | 7,455 | 3.737 | 18.95 | 203153 |
+| Direct, 12 threads with DOTNET_PROCESSOR_COUNT=8 | 7,414 | 3.622 | 19.72 | 211136 |
+
+1. Direct with limit 2 versus default main gained 10.42% throughput and lowered p50 by 4.27% and p95 by 13.35%. Both capped direct measurements beat both default main runs on all three metrics.
+2. Relative to default direct, limit 2 gave up 0.25% throughput and lowered p50 by 24.11%, but p95 rose 24.12%. This is a tradeoff. If tail latency matters most, the uncapped direct client won here.
+3. Relative to equally capped main, capped direct still had 3.91% higher p50, with 10.41% higher throughput and 15.65% lower p95. Capped main had only one run. Do not claim the gap is gone for equivalent tuning.
+4. Increasing only subgraph CPU capacity lowered direct p50 from 5.661 to 3.737 ms and subgraph utilization from 92.86% to 79.43%. The improvement persisted when explicitly setting the .NET processor count to eight. The extra capacity is diagnostic and must remain separate from published eight-thread comparisons.
+5. The five-product query on direct measured 17,763 requests/s, 1.36 ms p50 and 9.74 ms p95 with limit 2 (215841), versus 17,296, 1.42 ms and 9.92 ms by default (220630). One pair showed no penalty. Instrumented runs were 200557, 201543 and 214301 in table column order.
+
+### Production recommendation
+
+Retain configurable per-subgraph concurrency. Test capacity first when a downstream is busy. If CPU is constrained, sweep a per-destination connection budget and select against both median and tail latency targets. For this benchmark only, add the following to the Reviews subgraph's config.yaml to reproduce the low-median variant.
+
+```yaml
+maxConnections: 2
+```
+
+The value is per event loop and per destination, not a fleet-wide limit. A gateway-level maxConnections setting currently overrides a subgraph value in FeddiGatewayReloadService.withClientSettings. Verify the effective value before testing. No production config or defaults were changed. Avoid hardcoding a subgraph name, a global cap or an adaptive policy based on this one workload.
+
+Before rollout, repeat the equally tuned comparison on a fresh host, test a representative production query mix and TLS, and bound pending acquires with cancellation and deadlines. Instrument queue time and occupancy separately from downstream response time. Roll back the cap if queue wait, p95 or timeouts violate the service objective. Keep the original benchmark profile for like-for-like comparisons.
 
 ## Implementation sequence
 

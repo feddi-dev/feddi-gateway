@@ -4,7 +4,7 @@
 
 [Netty production plan and median latency study](19-netty-production-plan.md)
 finds lower heavy-query p50 at equal scheduled rates and 25 users, higher p50
-at 50 users and lower p95 in both concurrency tests.
+at 50 users and lower p95 in both concurrency tests. A [follow-up study](19-netty-production-plan.md#reviews-concurrency-and-the-heavy-query-median) measured the effect of subgraph capacity and per-destination connection limits.
 
 [Transport experiments and Claude handoff](18-transport-handoff.md) cover the three
 outbound HTTP prototypes. Direct Netty gained 9.90% heavy throughput and reduced

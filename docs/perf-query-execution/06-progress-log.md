@@ -344,3 +344,12 @@ counts through 6,100/s. At 50 users the per-user median ranges did not overlap
 (4.57–4.98 ms on main and 5.54–5.73 ms on direct). The increased wait occurs
 before the first response byte. The internal cause remains open. Keep the
 existing client as default and instrument the request path before promotion.
+
+## Reviews concurrency experiment (December 23, 2026)
+
+[Sixteen-run trace, capacity and connection-limit study](19-netty-production-plan.md#reviews-concurrency-and-the-heavy-query-median).
+Direct Netty with two Reviews connections per event loop gained 10.42% throughput
+and lowered p50 by 4.27% and p95 by 13.35% versus default main. Against uncapped
+direct, p50 fell 24.11% and p95 rose 24.12%. Equally capped main had a 3.91%
+median advantage relative to its own p50 in a single control run. Keep limits
+configurable. No change to the published CPU profile or production defaults.

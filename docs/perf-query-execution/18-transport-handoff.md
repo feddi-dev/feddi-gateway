@@ -2,7 +2,7 @@
 
 Handoff for Claude • December 23, 2026 • `feddi-dev/feddi-gateway`
 
-**Start with [the production plan and p50 investigation](19-netty-production-plan.md).** The original benchmark results below remain useful context. The new plan covers the six follow-up runs and release criteria.
+**Start with [the production plan and p50 investigation](19-netty-production-plan.md).** The original benchmark results below remain useful context. It includes the Reviews concurrency mitigation, its p95 tradeoff and release criteria.
 
 ## Goal and current state
 
@@ -84,7 +84,7 @@ On the heavy query, direct Netty reduced p95 by 28.89% and estimated CPU per req
 
 ### Recommended follow-up
 
-1. Fresh-host comparisons are complete. Instrument the time before the first byte to separate channel wait, subgraph service and event-loop delay. See the production plan for the measurement design.
+1. Tracing and capacity checks are complete. Revalidate the per-destination limit against equally tuned main. Avoid a global default based on one query.
 2. Review the experimental transport before productizing it. Test idle connection races, cancellation while queued, stale sockets, reload cleanup, body limits, HTTP framing and response errors. Preserve TLS bundles, telemetry, Reactor context and custom Spring beans. Avoid blanket retries of mutations.
 3. Confirm the new path with a counter in a diagnostic build. Repeat five products in reverse order and cover a realistic TLS deployment before extrapolating. The existing HTTPS fallback does not exercise direct Netty.
 
