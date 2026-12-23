@@ -52,6 +52,19 @@ class DefaultSubgraphClientBatchTest {
     }
 
     @Test
+    void defaultsAndOverridesStayIsolatedBetweenRequests() {
+        start(body -> response(200, "application/json", "{\"data\":{}}"));
+        var client = client((headers, name, context) ->
+            context.requestHeader("x-accept").ifPresent(value -> headers.set("Accept", value)));
+        client.execute(LOOKUP, Map.of("id", "1"),
+            FeddiGatewayRequestContext.builder(Map.of("x-accept", "application/custom")).build()).block();
+        client.execute(LOOKUP, Map.of("id", "2"), FeddiGatewayRequestContext.empty()).block();
+        assertThat(requestHeaders.getFirst()).containsEntry("accept", "application/custom");
+        assertThat(requestHeaders.getLast()).containsEntry("accept", "application/json")
+            .containsEntry("content-type", "application/json");
+    }
+
+    @Test
     void sendsVariablesArrayAndOrdersJsonLinesByVariableIndex() throws Exception {
         start(body -> response(200, "application/jsonl", """
             {"data":{"user":{"name":"Bob"}},"variableIndex":1}

@@ -151,7 +151,9 @@ public class DefaultSubgraphClient implements SubgraphClient {
     /** A client configured with this subgraph's address and TLS settings. */
     private HttpClient configure(HttpClient client) {
         SocketAddress address = this.address;
-        HttpClient configured = client.remoteAddress(() -> address);
+        HttpClient configured = client.remoteAddress(() -> address)
+            .headers(headers -> headers.set(HttpHeaderNames.CONTENT_TYPE, JSON_TYPE)
+                .set(HttpHeaderNames.ACCEPT, JSON_TYPE));
         SslContext sslContext = this.sslContext;
         return !secure ? configured
             : sslContext == null ? configured.secure() : configured.secure(spec -> spec.sslContext(sslContext));
@@ -188,9 +190,9 @@ public class DefaultSubgraphClient implements SubgraphClient {
         return client().post()
             .uri(path)
             .send((request, out) -> {
-                request.requestHeaders()
-                    .set(HttpHeaderNames.CONTENT_TYPE, JSON_TYPE)
-                    .set(HttpHeaderNames.ACCEPT, batch ? BATCH_ACCEPT : JSON_TYPE);
+                if (batch) {
+                    request.requestHeaders().set(HttpHeaderNames.ACCEPT, BATCH_ACCEPT);
+                }
                 applyHeaders(request.requestHeaders(), context);
                 return out.send(Mono.just(Unpooled.wrappedBuffer(body)));
             })
