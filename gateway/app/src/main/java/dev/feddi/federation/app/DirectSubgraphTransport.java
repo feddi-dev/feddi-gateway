@@ -9,7 +9,7 @@ import io.netty.channel.ChannelOption;
 import io.netty.channel.EventLoop;
 import io.netty.channel.SimpleChannelInboundHandler;
 import io.netty.channel.pool.AbstractChannelPoolHandler;
-import io.netty.channel.pool.FixedChannelPool;
+import io.netty.channel.pool.SimpleChannelPool;
 import io.netty.channel.socket.SocketChannel;
 import io.netty.handler.codec.TooLongFrameException;
 import io.netty.handler.codec.http.DefaultFullHttpRequest;
@@ -40,7 +40,7 @@ final class DirectSubgraphTransport {
     record Settings(int connections, long idleMillis, int connectMillis) {
     }
 
-    private final FixedChannelPool pool;
+    private final SimpleChannelPool pool;
     private final AdaptiveLimit admission;
     private final String destination;
     private final ArrayDeque<Call> pending = new ArrayDeque<>();
@@ -67,14 +67,14 @@ final class DirectSubgraphTransport {
             .resolver(resources.getOrCreateDefaultResolver())
             .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, settings.connectMillis())
             .remoteAddress(address);
-        pool = new FixedChannelPool(bootstrap, new AbstractChannelPoolHandler() {
+        pool = new SimpleChannelPool(bootstrap, new AbstractChannelPoolHandler() {
             @Override
             public void channelCreated(Channel channel) {
                 channel.pipeline().addLast(
                     new IdleStateHandler(0, 0, settings.idleMillis(), TimeUnit.MILLISECONDS),
                     new HttpClientCodec(), new HttpObjectAggregator(limit), new Receiver(subgraph, limit));
             }
-        }, settings.connections(), Integer.MAX_VALUE);
+        });
     }
 
     Mono<DefaultSubgraphClient.HttpResponse> post(byte[] body, Consumer<HttpHeaders> headers) {
@@ -132,15 +132,20 @@ final class DirectSubgraphTransport {
 
     private void acquire(Call call) {
         pool.acquire().addListener(acquired -> {
+            if (call.done) {
+                // Keep the permit until the outstanding connect actually completes.
+                if (acquired.isSuccess()) {
+                    pool.release((Channel) acquired.getNow());
+                }
+                active--;
+                drain();
+                return;
+            }
             if (!acquired.isSuccess()) {
                 call.fail(acquired.cause());
                 return;
             }
             Channel channel = (Channel) acquired.getNow();
-            if (call.done) {
-                pool.release(channel);
-                return;
-            }
             call.channel = channel;
             var receiver = channel.pipeline().get(Receiver.class);
             receiver.current = call;
@@ -185,11 +190,13 @@ final class DirectSubgraphTransport {
 
         void cancel() {
             if (!done) {
-                if (admitted) {
+                if (channel != null) {
                     release(false);
                 } else {
                     done = true;
-                    pending.remove(this);
+                    if (!admitted) {
+                        pending.remove(this);
+                    }
                 }
             }
         }
