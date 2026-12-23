@@ -59,14 +59,30 @@ final class DirectSubgraphTransport {
             public void channelCreated(Channel channel) {
                 channel.pipeline().addLast(
                     new IdleStateHandler(0, 0, settings.idleMillis(), TimeUnit.MILLISECONDS),
-                    new HttpClientCodec(), new HttpObjectAggregator(limit), new Receiver(subgraph, limit));
+                    new HttpClientCodec(), new HttpObjectAggregator(limit) {
+                        @Override
+                        public void channelRead(ChannelHandlerContext ctx, Object msg) throws Exception {
+                            if (msg instanceof io.netty.handler.codec.http.HttpResponse response) {
+                                var call = ctx.pipeline().get(Receiver.class).current;
+                                if (call != null && call.hop != null) {
+                                    call.hop.headers(response.headers());
+                                }
+                            }
+                            super.channelRead(ctx, msg);
+                        }
+                    }, new Receiver(subgraph, limit));
             }
         }, settings.connections(), Integer.MAX_VALUE);
     }
 
     Mono<DefaultSubgraphClient.HttpResponse> post(byte[] body, Consumer<HttpHeaders> headers) {
+        return post(body, headers, null);
+    }
+
+    Mono<DefaultSubgraphClient.HttpResponse> post(byte[] body, Consumer<HttpHeaders> headers, WaitTrace.Hop hop) {
         return Mono.create(sink -> {
             var call = new Call(sink);
+            call.hop = hop;
             sink.onCancel(() -> {
                 if (loop.inEventLoop()) {
                     call.cancel();
@@ -94,6 +110,9 @@ final class DirectSubgraphTransport {
                     headers.accept(request.headers());
                     request.headers().remove(HttpHeaderNames.TRANSFER_ENCODING);
                     HttpUtil.setContentLength(request, body.length);
+                    if (hop != null) {
+                        hop.send(request.headers());
+                    }
                     call.keepAlive = HttpUtil.isKeepAlive(request);
                 } catch (RuntimeException failure) {
                     request.release();
@@ -112,6 +131,7 @@ final class DirectSubgraphTransport {
     private final class Call {
         private final MonoSink<DefaultSubgraphClient.HttpResponse> sink;
         private @Nullable Channel channel;
+        private WaitTrace.Hop hop;
         private boolean done;
         private boolean keepAlive;
 
@@ -166,6 +186,9 @@ final class DirectSubgraphTransport {
             } else if (response.status().code() >= 200) {
                 // Parsed strings may outlive the channel and its inbound buffers.
                 byte[] bytes = ByteBufUtil.getBytes(response.content());
+                if (call.hop != null) {
+                    call.hop.body = WaitTrace.now();
+                }
                 call.release(call.keepAlive && HttpUtil.isKeepAlive(response));
                 call.sink.success(new DefaultSubgraphClient.HttpResponse(response.status().code(), bytes));
             }

@@ -118,11 +118,18 @@ public class GraphQLController {
 
         long startNanos = System.nanoTime();
 
+        var trace = WaitTrace.sample(requestContext);
         return gateway.execute(executionInput, requestContext)
             .map(gatewayResult -> {
+                if (trace != null) {
+                    trace.ready = WaitTrace.now();
+                }
                 Response response = gatewayResult.toJson((bytes, length, errors) ->
                     new Response(copy(bytes, length, buffers), errors));
                 long durationNanos = System.nanoTime() - startNanos;
+                if (trace != null) {
+                    trace.finish(requestContext);
+                }
                 int errorCount = response.errorCount();
 
                 // Extract operationType from the parsed document

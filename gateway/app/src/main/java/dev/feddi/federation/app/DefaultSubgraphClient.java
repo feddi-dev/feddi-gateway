@@ -198,18 +198,25 @@ public class DefaultSubgraphClient implements SubgraphClient {
      */
     private <T> Mono<T> post(byte[] body, boolean batch, FeddiGatewayRequestContext context,
                              BiConsumer<HttpResponse, SynchronousSink<T>> handler) {
-        if (direct != null && ThreadExecutorMap.currentExecutor() instanceof EventLoop loop) {
+        var hop = WaitTrace.hop(context, subgraphName);
+        if (!WaitTrace.REACTOR && direct != null && ThreadExecutorMap.currentExecutor() instanceof EventLoop loop) {
             var transport = transports.computeIfAbsent(loop, key ->
                 new DirectSubgraphTransport(key, address, authority, path, direct, (int) maxResponseBytes, subgraphName));
-            return transport.post(body, headers -> applyHeaders(headers, batch, context)).handle(handler);
+            return transport.post(body, headers -> applyHeaders(headers, batch, context), hop).handle(handler);
         }
         return client().post()
             .uri(path)
             .send((request, out) -> {
                 applyHeaders(request.requestHeaders(), batch, context);
+                if (hop != null) {
+                    hop.send(request.requestHeaders());
+                }
                 return out.send(Mono.just(Unpooled.wrappedBuffer(body)));
             })
             .response((response, content) -> {
+                if (hop != null) {
+                    hop.headers(response.responseHeaders());
+                }
                 // A declared length is checked up front (Netty reads no more than it); a body without one is
                 // counted while it arrives
                 long declared = response.responseHeaders().getInt(HttpHeaderNames.CONTENT_LENGTH, -1);
@@ -220,7 +227,12 @@ public class DefaultSubgraphClient implements SubgraphClient {
                 int status = response.status().code();
                 return received.aggregate().asByteArray()
                     .defaultIfEmpty(EMPTY)
-                    .<T>handle((bytes, sink) -> handler.accept(new HttpResponse(status, bytes), sink));
+                    .<T>handle((bytes, sink) -> {
+                        if (hop != null) {
+                            hop.body = WaitTrace.now();
+                        }
+                        handler.accept(new HttpResponse(status, bytes), sink);
+                    });
             })
             .single();
     }
