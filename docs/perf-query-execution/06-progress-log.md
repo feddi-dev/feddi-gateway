@@ -221,6 +221,151 @@ direction (+0.50 ms and −0.62 ms), averaging 14.20 vs 14.27 ms. Monitor small
 queries and memory during rollout. These closed-loop measurements do not establish
 latency at a fixed arrival rate. The earlier Fusion run used the prototype.
 
+## AWS profile after PR 145 (December 22, 2026)
+
+Run `20261222-210516` pinned merged main `fac1dad` and benchmark `98a624a` on a
+c6a.8xlarge. Four gateway threads, four k6 threads and eight subgraph threads
+served the heavy query at 50 concurrent users. After 120 seconds of warm-up,
+the 120-second profiled run sustained 6,392 requests/s, p50 5.16 ms and p95
+19.87 ms. Gateway utilization was 98.19% and k6 utilization was 61.71%.
+All checks passed with zero HTTP failures or dropped iterations. Use separate
+unprofiled pairs to measure improvements. Small queries were outside this run.
+
+### Where the samples landed
+
+The 100 seconds from 21:12:30 UTC contained 12,730 JFR execution samples with
+stacks. Leaf shares identify where Java execution was sampled. Inclusive shares
+include callers and overlap. Neither measures exact elapsed time or native CPU.
+
+- ResponseWriter appeared on 16.58% of stacks. Of all samples, 6.81% pointed to
+  the list separator in `writeInner` through `JsonBuffer.write(byte)`. It appeared
+  in all five 20-second windows (5.6–7.2%). Inlining and sampling bias can charge
+  nearby loop work to this line. Removing a comma write cannot be assumed to save
+  that amount. Integer formatting accounted for another 2.46% of leaf samples.
+- JsonTreeReader leaf methods accounted for 9.28%, led by readValue (4.71%)
+  and readSelectedFields (3.35%). CompactMap.indexOf fell from 6.47% in the
+  December 21 profile to 5.25% here. This is a comparison of sample shares
+  across hosts. Of all samples, 1.93% came from indexOf during target traversal,
+  0.87% from lookup variables and 0.76% from the final type filter.
+- Executor.collectEntityTargets itself accounted for 2.17%, prepare 2.26% and
+  mergeIntoContext 1.32%. Reactor Core accounted for 15.26% of leaf samples,
+  Netty 13.75% and Reactor Netty 2.09%. The scheduler appeared on 63.56% of
+  stacks because it also calls downstream work. That figure cannot be used as
+  the cost of scheduling. Reactor's InnerOperator.currentContext alone was 2.48%.
+- Weighted allocation samples totaled about 174 GB. Subgraph response byte arrays
+  in ByteBufMono.asByteArray led at 20.87%. Selected field arrays and maps were
+  7.77% and 5.56%, raw strings 7.83% and lookup variable maps 5.13%. The 164 young
+  collections paused for 181.49 ms in total (0.18% of the window), longest 1.99 ms.
+  Pause time does not capture allocation bandwidth or all GC CPU costs.
+
+### Ranked experiments
+
+1. **Response list writing, small change.** Test a single loop that emits the
+   opening bracket or separator at the start of each item, with an explicit empty
+   list case. Verify nested lists, item error paths and non-null propagation.
+   If an unprofiled AWS pair shows no gain, drop it. Avoid another integer cache.
+2. **Entity traversal, moderate change.** Apply the final type filter as targets
+   are visited and feed eligible targets directly into lookup preparation.
+   Avoid building and rescanning intermediate lists. Preserve order, missing
+   type behavior, nulls, skipped entities, locking and cross-member deduplication.
+   Position hints and direct single-key grouping were flat in earlier AWS tests.
+3. **Reactive request overhead, larger investigation.** Attribute context walks
+   to concrete operators before changing the chain. Preserve timeouts, cancellation,
+   tracing and context propagation. A broad transport rewrite has weak support
+   from this profile. Direct-buffer parsing also needs safe lifetime management
+   for raw strings retained after the subgraph response is released.
+
+The benchmark archive contains `analysis/Costs.java` and `analysis/costs.txt`.
+From the run directory, reproduce with JDK 25 using
+`java analysis/Costs.java profiles/feddi-constant-31633.jfr`.
+
+## List writing and lookup traversal (December 22, 2026)
+
+Keep merged main. We tested each experiment independently from `fac1dad` on one
+AWS c6a.8xlarge with benchmark `98a624a`. Each build ran the heavy query with
+50 concurrent users for 120 measured seconds after warm-up, using four k6,
+four gateway and eight subgraph threads. JFR was off. All checks passed, with
+zero HTTP failures and zero dropped iterations. Gateway utilization was
+98.1–98.3% and k6 utilization was 62.4–63.3%.
+
+| Run in order | Build | Requests/s | p50 ms | p95 ms | Estimated gateway CPU ms/request | Peak RSS MiB |
+|---|---|---:|---:|---:|---:|---:|
+| 20261222-212535 | Main `fac1dad` | 6,554 | 4.416 | 20.965 | 0.5984 | 1,311 |
+| 20261222-214729 | List output `0210f16` | 6,477 | 4.525 | 20.965 | 0.6058 | 1,329 |
+| 20261222-220000 | Lookup traversal `2bd27cb` | 6,462 | 4.418 | 21.397 | 0.6083 | 1,325 |
+
+- `perf/list-output` emitted the opening bracket or separator in the item loop
+  with an explicit empty case. Throughput fell 1.18% and CPU per request rose
+  1.24%. P95 was unchanged. The JFR sample concentration on the separator did
+  not translate to an improvement from this loop change.
+- `perf/visit-lookup-targets` filtered concrete types and prepared lookup variables
+  while visiting targets under the existing merge lock. This removed the temporary
+  target list from lookup preparation. Throughput fell 1.40%, CPU per request
+  rose 1.65% and p95 rose 2.06%.
+
+Both branches passed engine tests and Checkstyle. The list prototype added
+nested lists, empty lists and non-null item error path coverage. We stopped after
+one run per build because neither improved throughput or CPU efficiency. A shared
+baseline and fixed run order leave room for drift. These results do not establish
+a repeatable regression. We skipped small queries and a combined build.
+
+## AWS transport results (December 23, 2026)
+
+These entries record the prototype. The [default HTTP transport validation](#default-http-transport-validation-december-24-2026)
+of December 24 supersedes their recommendation to keep Reactor Netty as the default.
+
+**Investigate direct Netty further before merging.** Keep main unchanged. The context change had only a 0.09% throughput lead in the second comparison. Static headers were flat overall. Neither warrants stacking yet.
+
+All ten measurements used one staging c6a.8xlarge, benchmark `98a624a`, four k6 threads, four gateway threads, eight subgraph threads and 50 concurrent users. Each build had a 120-second warm-up and a 120-second measurement. All checks passed, with zero failed requests and no dropped iterations. JFR was off. CPU is estimated gateway CPU time per request.
+
+| Workload and build | Requests/s | Change | Mean ms | p50 ms | p95 ms | CPU ms/request |
+|---|---:|---:|---:|---:|---:|---:|
+| Heavy, main `fac1dad` | 6,548 | — | 7.35 | 4.47 | 20.81 | 0.5975 |
+| Heavy, context `ede73ce` | 6,587 | +0.59% | 7.31 | 4.44 | 20.69 | 0.5935 |
+| Heavy, headers `5374e31` | 6,533 | −0.24% | 7.37 | 4.57 | 20.60 | 0.5989 |
+| Heavy, direct `f1adba2` | 7,197 | +9.90% | 6.65 | 5.66 | 14.80 | 0.5238 |
+| Five products, main | 14,684 | — | 3.30 | 1.61 | 13.89 | 0.2642 |
+| Five products, direct | 17,704 | +20.57% | 2.71 | 1.37 | 9.83 | 0.2107 |
+
+Heavy rows average two run summaries per build, including the per-run percentiles. The order was main, context, headers, direct, direct, headers, context, main. UTC run IDs with prefix `20261223-` were `084439`, `085340`, `090139`, `090926`, `091715`, `092459`, `093242`, `094027`. Five products used a single pair, main `094808` then direct `095549`. Its result needs replication before rollout. These workloads use plain HTTP subgraphs.
+
+On the heavy query, direct Netty reduced p95 by 28.89% and estimated CPU per request by 12.35%, but **p50 increased 26.47%**. Both runs showed this tradeoff. Five-product p50 fell 14.83% and p95 fell 29.24%. Closed-loop runs complete different amounts of work. The cause of the heavy median increase is open. No fixed-rate latency claim follows from these runs.
+
+### Recommended follow-up
+
+1. Compare main and direct on a fresh AWS host at matched request rates below saturation. Check p50, p95, p99, error rates, dropped iterations and k6 headroom. Measure queue wait and subgraph timing to distinguish pool behavior from time in the executor.
+2. Review the experimental transport before productizing it. Test idle connection races, cancellation while queued, stale sockets, reload cleanup, body limits, HTTP framing and response errors. Preserve TLS bundles, telemetry, Reactor context and custom Spring beans. Avoid blanket retries of mutations.
+3. Confirm the new path with a counter in a diagnostic build. Repeat five products in reverse order and cover a realistic TLS deployment before extrapolating. The existing HTTPS fallback does not exercise direct Netty.
+
+The host was terminated and its root volume deletion verified. No production changes were merged.
+
+## Direct Netty latency follow-up (December 23, 2026)
+
+[Six AWS diagnostics](18-direct-http-studies.md).
+Direct improved heavy p50 at 25 concurrent users and at equal scheduled request
+counts through 6,100/s. At 50 users the per-user median ranges did not overlap
+(4.57–4.98 ms on main and 5.54–5.73 ms on direct). The increased wait occurs
+before the first response byte. The internal cause remains open. Keep the
+existing client as default and instrument the request path before promotion.
+
+## Reviews concurrency experiment (December 23, 2026)
+
+[Sixteen-run trace, capacity and connection-limit study](18-direct-http-studies.md#reviews-concurrency-and-the-heavy-query-median).
+Direct Netty with two Reviews connections per event loop gained 10.42% throughput
+and lowered p50 by 4.27% and p95 by 13.35% versus default main. Against uncapped
+direct, p50 fell 24.11% and p95 rose 24.12%. Equally capped main had a 3.91%
+median advantage relative to its own p50 in a single control run. Keep limits
+configurable. No change to the published CPU profile or production defaults.
+
+## Adaptive concurrency (December 23, 2026)
+
+[Fourteen AWS measurements](18-direct-http-studies.md#adaptive-concurrency-study)
+on the direct prototype. One FIFO and automatic control reached 7,330 requests/s
+versus 7,271 with the fixed Reviews cap. Under an extra 4 ms service delay, the best
+adaptive trial sustained 2,824/s versus 3,647 at default settings and 1,599 with the
+fixed cap. Retain manual limits and plan bounded queueing. Automatic control remains
+experimental. No production change.
+
 ## Managed direct HTTP validation, December 24, 2026
 
 **Initial opt-in study.** The [subsequent default validation](#default-http-transport-validation-december-24-2026) supersedes this recommendation. Across two AWS heavy-query pairs, the direct client
@@ -243,7 +388,7 @@ the active generation before requesting forced closure on its event loops.
 
 Micrometer records active, pending and open connections, admission outcomes, queue wait,
 service time, timeouts and downstream 429/503 responses. Measure both sides of the queue
-before tuning. The [adaptive study](https://github.com/feddi-dev/feddi-gateway/blob/perf/profile-after-145/docs/perf-query-execution/19-netty-production-plan.md#adaptive-concurrency-study)
+before tuning. The [adaptive study](18-direct-http-studies.md#adaptive-concurrency-study)
 found that automatically shrinking concurrency could starve a healthy service after a latency
 change. No adaptive controller, subgraph names or workload-specific connection limits are in
 the implementation.

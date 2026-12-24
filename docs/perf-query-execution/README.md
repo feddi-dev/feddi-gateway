@@ -15,6 +15,15 @@ throughput increased 22.2%. See the overload results and rollback guidance befor
 The [earlier opt-in study](06-progress-log.md#managed-direct-http-validation-december-24-2026)
 used a tuned Reviews connection limit on both builds.
 
+[Direct HTTP studies](18-direct-http-studies.md) cover the experiments behind that change: the three
+transport prototypes, where the heavy-query median comes from, per-subgraph connection limits and
+automatic limits. Two Reviews connections per event loop lowered the median and raised p95.
+Low fixed and automatic limits lost throughput when a subgraph became slower.
+
+[The profile after PR 145](06-progress-log.md#aws-profile-after-pr-145-december-22-2026)
+led to [list writing and lookup traversal experiments](06-progress-log.md#list-writing-and-lookup-traversal-december-22-2026).
+Neither improved throughput or CPU per request.
+
 [Selection-aware parsing validation](06-progress-log.md#selection-aware-parsing-validation-december-22-2026)
 measured 2.65% higher heavy-query throughput and 2.99% lower p95 across two AWS pairs.
 Five-product throughput fell 0.36%. The [prototype](06-progress-log.md#selection-aware-response-storage-december-21-2026)
@@ -68,6 +77,7 @@ all three workloads, discarded experiments and measurement limits.
 | [12-rps.md](12-rps.md) | Request throughput on `perf/rps`: results against ChilliCream's Fusion federation gateway, changes, release notes |
 | [13-fusion-16-7-gap.md](13-fusion-16-7-gap.md) | Fusion 16.7 leads again: what it changed, where feddi's CPU and memory go, plan for the five topics |
 | [14-fusion-16-8.md](14-fusion-16-8.md) | December 2026 AWS comparison, grouped merges, heap settings and follow-up experiments |
+| [18-direct-http-studies.md](18-direct-http-studies.md) | Studies behind direct HTTP: transport prototypes, median latency, connection limits and automatic limits |
 
 ## Initial findings before optimization
 
