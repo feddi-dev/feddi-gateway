@@ -72,6 +72,7 @@ public class DefaultSubgraphClient implements SubgraphClient {
 
     private final DirectSubgraphTransport.@Nullable Settings direct;
     private final Map<EventLoop, DirectSubgraphTransport> transports = new ConcurrentHashMap<>();
+    private @Nullable EventLoop fallbackLoop;
     private boolean closed;
     private final String authority;
     private final HttpClient httpClient;
@@ -203,7 +204,7 @@ public class DefaultSubgraphClient implements SubgraphClient {
         if (direct != null) {
             return Mono.defer(() -> {
                 EventLoop loop = ThreadExecutorMap.currentExecutor() instanceof EventLoop current
-                    ? current : HttpResources.get().onClient(true).next();
+                    ? current : fallbackLoop();
                 var transport = transports.get(loop);
                 if (transport == null) {
                     transport = openPool(loop);
@@ -235,6 +236,14 @@ public class DefaultSubgraphClient implements SubgraphClient {
 
     @Nullable DirectTransportMetrics directMetrics() {
         return direct == null ? null : direct.metrics();
+    }
+
+    /** Off-loop callers share one pool, so a scheduler switch cannot multiply the connection ceiling. */
+    private synchronized EventLoop fallbackLoop() {
+        if (fallbackLoop == null) {
+            fallbackLoop = HttpResources.get().onClient(true).next();
+        }
+        return fallbackLoop;
     }
 
     private synchronized DirectSubgraphTransport openPool(EventLoop loop) {

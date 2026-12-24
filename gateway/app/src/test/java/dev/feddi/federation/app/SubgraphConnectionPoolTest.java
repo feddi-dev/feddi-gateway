@@ -10,6 +10,9 @@ import io.netty.channel.ConnectTimeoutException;
 import io.netty.handler.codec.http.HttpResponseStatus;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.Parameter;
+import org.junit.jupiter.params.ParameterizedClass;
+import org.junit.jupiter.params.provider.ValueSource;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.publisher.Sinks;
@@ -25,7 +28,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** The connection settings of the definition, as the built-in client factory applies them. */
+@ParameterizedClass
+@ValueSource(strings = {"reactor", "direct"})
 class SubgraphConnectionPoolTest {
+    @Parameter
+    String transport;
+    private DefaultSubgraphClient client;
 
     private static final OperationDefinition QUERY = Parser.parse("{ hello }")
         .getDefinitionsOfType(OperationDefinition.class).get(0);
@@ -35,6 +43,9 @@ class SubgraphConnectionPoolTest {
 
     @AfterEach
     void stopServer() {
+        if (client != null) {
+            client.closePools();
+        }
         if (server != null) {
             server.disposeNow();
         }
@@ -43,8 +54,7 @@ class SubgraphConnectionPoolTest {
     @Test
     void replacesConnectionsIdleLongerThanTheMaximum() throws Exception {
         start();
-        SubgraphClient client = new DefaultSubgraphClientFactory(null)
-            .create("accounts", settings(Map.of("maxIdleTimeMs", 100L)));
+        client = create(Map.of("maxIdleTimeMs", 100L));
 
         call(client);
         int afterFirst = connections.get();
@@ -57,8 +67,7 @@ class SubgraphConnectionPoolTest {
     @Test
     void reusesConnectionsWithinTheMaximumIdleTime() throws Exception {
         start();
-        SubgraphClient client = new DefaultSubgraphClientFactory(null)
-            .create("accounts", settings(Map.of("maxIdleTimeMs", 10_000L)));
+        client = create(Map.of("maxIdleTimeMs", 10_000L));
 
         call(client);
         int afterFirst = connections.get();
@@ -73,8 +82,7 @@ class SubgraphConnectionPoolTest {
         // Many more requests than connections: they queue for one (as with Reactor Netty's default pool), instead of
         // failing once more than twice the connections wait
         start(Mono.delay(Duration.ofMillis(50)));
-        SubgraphClient client = new DefaultSubgraphClientFactory(null)
-            .create("accounts", settings(Map.of("maxConnections", 1)));
+        client = create(Map.of("maxConnections", 1));
 
         List<ExecutionResult> results = Flux.range(0, 10)
             .flatMap(i -> client.execute(QUERY, Map.of(), FeddiGatewayRequestContext.empty()))
@@ -98,7 +106,7 @@ class SubgraphConnectionPoolTest {
             }
             return allReceived.asMono();
         }));
-        SubgraphClient client = new DefaultSubgraphClientFactory(null).create("accounts", settings(Map.of()));
+        client = create(Map.of());
 
         Flux.range(0, calls)
             .flatMap(i -> client.execute(QUERY, Map.of(), FeddiGatewayRequestContext.empty()))
@@ -110,8 +118,7 @@ class SubgraphConnectionPoolTest {
     @Test
     void givesUpConnectingAfterTheConnectTimeout() {
         // A non-routable address: connecting hangs until the timeout
-        SubgraphClient client = new DefaultSubgraphClientFactory(null).create("accounts",
-            new SubgraphSettings(Map.of("url", "http://10.255.255.1:81/graphql", "connectTimeoutMs", 300L)));
+        client = create(Map.of("url", "http://10.255.255.1:81/graphql", "connectTimeoutMs", 300L));
 
         long start = System.nanoTime();
         assertThatThrownBy(() -> call(client)).hasRootCauseInstanceOf(ConnectTimeoutException.class);
@@ -123,10 +130,14 @@ class SubgraphConnectionPoolTest {
             .isNotNull();
     }
 
-    private SubgraphSettings settings(Map<String, Object> extra) {
+    private DefaultSubgraphClient create(Map<String, Object> extra) {
         Map<String, Object> config = new java.util.HashMap<>(extra);
-        config.put("url", "http://localhost:" + server.port() + "/graphql");
-        return new SubgraphSettings(config);
+        if (server != null) {
+            config.put("url", "http://localhost:" + server.port() + "/graphql");
+        }
+        config.put("transport", transport);
+        return (DefaultSubgraphClient) new DefaultSubgraphClientFactory(null)
+            .create("accounts", new SubgraphSettings(config));
     }
 
     private void start() {
