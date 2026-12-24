@@ -220,3 +220,70 @@ main. CPU per request rose 0.29% and p50 rose 0.70%. The p95 difference changed
 direction (+0.50 ms and −0.62 ms), averaging 14.20 vs 14.27 ms. Monitor small
 queries and memory during rollout. These closed-loop measurements do not establish
 latency at a fixed arrival rate. The earlier Fusion run used the prototype.
+
+## Managed direct HTTP validation, December 24, 2026
+
+**Use as an opt-in for HTTP subgraphs.** Across two AWS heavy-query pairs, the direct client
+served 9.0% more requests per second and used 10.4% less gateway CPU per request. The p95
+fell 16.7%. The median rose 6.3% (4.07 to 4.32 ms), increasing in both pairs. On five products,
+one pair showed 18.8% more throughput, 18.0% lower median latency and 18.1% lower p95.
+
+### Implementation and limits
+
+The built-in factory accepts `transport: direct` per plain HTTP subgraph. The default remains
+`reactor`, including HTTPS and SSL bundles. Serialization, GraphQL response handling, variable
+batch probes, Spring filters, request header customization and the extension interface stay shared.
+The direct client keeps one FIFO per subgraph and event loop. It limits concurrent work with
+`maxConnections` and waiting work with `maxPendingRequests` (256) and `pendingTimeoutMs` (1000).
+These queue defaults are initial bounds selected for the opt-in. The existing overall time
+budget still applies. A cancelled waiter is removed and a cancelled connect holds its slot
+until it finishes. The transport never replays a POST. Operations keep their pools across
+reload. Failed candidates release owned resources. Shutdown allows up to 30 seconds to drain
+the active generation before requesting forced closure on its event loops.
+
+Micrometer records active, pending and open connections, admission outcomes, queue wait,
+service time, timeouts and downstream 429/503 responses. Measure both sides of the queue
+before tuning. The [adaptive study](https://github.com/feddi-dev/feddi-gateway/blob/perf/profile-after-145/docs/perf-query-execution/19-netty-production-plan.md#adaptive-concurrency-study)
+found that automatically shrinking concurrency could starve a healthy service after a latency
+change. No adaptive controller, subgraph names or workload-specific connection limits are in
+the implementation.
+
+### AWS evidence
+
+One staging c6a.8xlarge, four k6 threads, four gateway threads and eight subgraph threads.
+Benchmark `98a624a`, constant 50 users, 120 s warm-up discarded and 120 s measured.
+Both builds used Reviews `maxConnections: 2` per loop. Only the candidate enabled direct HTTP
+on all four subgraphs, confirmed in the logs. Each run passed all checks with zero HTTP failures
+and zero dropped iterations. The two heavy pairs ran in opposite order. Values above are ratios
+of arithmetic means of run summaries. CPU ms/request estimates four cores times utilization
+divided by requests/s. The harness reported p99.9, not p99.
+
+| UTC run | Workload | Build | Req/s | p50 ms | p95 ms | p99.9 ms | CPU ms/req | Peak MiB |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| 20261224-031724 | Heavy | main fac1dad | 6453 | 4.109 | 22.29 | 41.06 | 0.611 | 1298 |
+| 20261224-032724 | Heavy | direct 41e6da7 | 7222 | 4.294 | 18.13 | 36.82 | 0.530 | 1319 |
+| 20261224-033523 | Heavy | direct df7b18d | 6954 | 4.355 | 19.00 | 37.70 | 0.555 | 1311 |
+| 20261224-034308 | Heavy | main fac1dad | 6550 | 4.023 | 22.25 | 41.22 | 0.600 | 1313 |
+| 20261224-035055 | Five products | direct df7b18d | 17166 | 1.375 | 10.63 | 28.84 | 0.218 | 1299 |
+| 20261224-035838 | Five products | main fac1dad | 14444 | 1.678 | 12.98 | 30.47 | 0.268 | 1316 |
+
+The second candidate commit corrected the timeout duration reported on queue expiry and moved
+response limit and name storage to the transport. No queue expiry appeared in these runs.
+Later commits add tests and documentation. The AWS host was terminated and volume deletion verified.
+
+### Verification and rollout
+
+The app, integration, engine and Docker end-to-end suites recorded 2,468 passes and one
+assumption skip for the optional random graph fixture writer. The engine suite reused Gradle
+results. App Checkstyle passed. Focused tests with paranoid Netty leak detection covered
+cancellation, overflow, expiry, stale connections, HTTP framing, response ownership, reload
+and disconnects. Both clients ran the same Spring filter and batching tests. Docker end-to-end
+tests used the default transport.
+
+The heavy median rose by 0.18 and 0.33 ms while downstream CPU utilization increased from
+about 92% to 93–94%. These closed-loop runs send more work as completions rise. They cannot
+isolate latency at equal throughput or establish the cause of the shift. The earlier downstream
+pressure evidence is consistent with the result. Before broad enablement, check matched-rate
+latency, representative mixed traffic, overload and a longer reload/cancellation soak. Start
+with one service. Watch queue wait, timeouts, downstream errors and the service's latency
+objective. Remove the direct-only settings and reload to roll back.
