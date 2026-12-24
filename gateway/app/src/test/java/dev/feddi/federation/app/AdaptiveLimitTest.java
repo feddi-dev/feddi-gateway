@@ -68,4 +68,14 @@ class AdaptiveLimitTest {
         window(limit, false, true, true);
         assertThat(limit.limit()).isEqualTo(4);
     }
+
+    @Test
+    void probesWhenOnlySomeRequestsWaitForAConsistentlySlowService() {
+        var limit = new AdaptiveLimit(12, now);
+        for (int i = 0; i < 200; i++) {
+            now += 5_000_000;
+            limit.record(now, i % 100 == 0 ? 12_000_000 : 22_000_000, i % 10 == 0, false);
+        }
+        assertThat(limit.limit()).isEqualTo(9);
+    }
 }

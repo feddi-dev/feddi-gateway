@@ -75,17 +75,20 @@ final class AdaptiveLimit {
             saturatedWindows = 0;
             return;
         }
-        boolean saturated = samples >= 32 && queued >= 0.95 * samples;
+        // A slow but consistent service may need more parallelism. Distinguish that case
+        // from a short best time with high inflation under contention.
+        boolean inflated = total > 3.0 * fastest * samples;
+        boolean saturated = samples >= 32 && queued >= 0.05 * samples && !inflated;
         saturatedWindows = saturated ? saturatedWindows + 1 : 0;
         if (samples < 32) {
             return;
         }
-        if (saturated && excess < limit * 0.75) {
+        if (saturated) {
             if (saturatedWindows >= 2 && cooldown == 0 && limit < ceiling) {
                 rateBeforeProbe = rate;
                 limit++;
             }
-        } else if (excess > 1.5 && limit > 2) {
+        } else if (inflated && excess > 1.5 && limit > 2) {
             limit--;
         } else if (excess < 0.75 && queued > 0 && cooldown == 0 && limit < ceiling) {
             limit++;
