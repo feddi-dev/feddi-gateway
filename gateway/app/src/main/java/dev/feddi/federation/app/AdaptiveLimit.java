@@ -13,6 +13,9 @@ final class AdaptiveLimit {
     private int samples;
     private int queued;
     private int rejected;
+    private double rateBeforeProbe;
+    private int cooldown;
+    private int saturatedWindows;
 
     AdaptiveLimit(int ceiling, long now) {
         this.ceiling = ceiling;
@@ -41,15 +44,7 @@ final class AdaptiveLimit {
         }
         // Little's law: estimate average concurrent calls beyond those needed at the best observed latency.
         double excess = (total - fastest * samples) / (double) window;
-        if (rejected > 0) {
-            limit = Math.max(1, limit / 2);
-        } else if (samples >= 32) {
-            if (excess > 1.5 && limit > 2) {
-                limit--;
-            } else if (excess < 0.75 && queued > 0 && limit < ceiling) {
-                limit++;
-            }
-        }
+        adjust(excess, samples / (double) window);
         start = now;
         fastest = Long.MAX_VALUE;
         total = 0;
@@ -57,5 +52,43 @@ final class AdaptiveLimit {
         queued = 0;
         rejected = 0;
         return true;
+    }
+
+    private void adjust(double excess, double rate) {
+        if (rejected > 0) {
+            limit = Math.max(1, limit / 2);
+            cooldown = 4;
+            rateBeforeProbe = 0;
+            saturatedWindows = 0;
+            return;
+        }
+        if (cooldown > 0) {
+            cooldown--;
+        }
+        if (rateBeforeProbe > 0) {
+            // A bigger queue of active requests is only useful if it increases completions.
+            if (samples < 32 || rate < rateBeforeProbe * 1.05) {
+                limit--;
+                cooldown = 4;
+            }
+            rateBeforeProbe = 0;
+            saturatedWindows = 0;
+            return;
+        }
+        boolean saturated = samples >= 32 && queued >= 0.95 * samples;
+        saturatedWindows = saturated ? saturatedWindows + 1 : 0;
+        if (samples < 32) {
+            return;
+        }
+        if (saturated && excess < limit * 0.75) {
+            if (saturatedWindows >= 2 && cooldown == 0 && limit < ceiling) {
+                rateBeforeProbe = rate;
+                limit++;
+            }
+        } else if (excess > 1.5 && limit > 2) {
+            limit--;
+        } else if (excess < 0.75 && queued > 0 && cooldown == 0 && limit < ceiling) {
+            limit++;
+        }
     }
 }

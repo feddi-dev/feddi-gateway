@@ -34,10 +34,38 @@ class AdaptiveLimitTest {
         window(limit, false, true, true);
         window(limit, false, true, true);
         assertThat(limit.limit()).isEqualTo(1);
-        window(limit, false, true, false);
+        for (int i = 0; i < 4; i++) {
+            window(limit, false, true, false);
+        }
         assertThat(limit.limit()).isEqualTo(2);
         var single = new AdaptiveLimit(1, now);
         window(single, false, true, false);
         assertThat(single.limit()).isOne();
+    }
+
+    @Test
+    void restoresLimitWhenTheProbeDoesNotIncreaseThroughput() {
+        var limit = new AdaptiveLimit(12, now);
+        window(limit, false, true, false);
+        window(limit, false, true, false);
+        assertThat(limit.limit()).isEqualTo(9);
+        window(limit, false, true, false);
+        assertThat(limit.limit()).isEqualTo(8);
+        window(limit, false, true, false);
+        assertThat(limit.limit()).isEqualTo(8);
+    }
+
+    @Test
+    void keepsSuccessfulProbeAndStopsOnOverload() {
+        var limit = new AdaptiveLimit(12, now);
+        window(limit, false, true, false);
+        window(limit, false, true, false);
+        for (int i = 0; i < 125; i++) {
+            now += 4_000_000;
+            limit.record(now, 1_000_000, true, false);
+        }
+        assertThat(limit.limit()).isEqualTo(9);
+        window(limit, false, true, true);
+        assertThat(limit.limit()).isEqualTo(4);
     }
 }
