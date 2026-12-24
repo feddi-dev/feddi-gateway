@@ -235,7 +235,7 @@ Per-subgraph keys in each required `config.yaml` or `config.yml`:
 | Key | Type | Default | Required | Meaning |
 | --- | --- | --- | --- | --- |
 | `url` | string | none | yes | GraphQL HTTP endpoint used by the default subgraph client |
-| `transport` | string | `reactor` | no | Built-in outbound client, `reactor` for HTTP or HTTPS, or opt-in `direct` for HTTP/1.1 over plain HTTP |
+| `transport` | string | automatic | no | Built-in outbound client. Defaults to `direct` for supported plain HTTP endpoints and `reactor` for HTTPS. Set `reactor` to use Reactor Netty explicitly |
 | `maxConnections` | int | 256 | no | Concurrent connections per event loop. A configured root value takes precedence |
 | `maxPendingRequests` | int | 256 | no | Direct only. Maximum queued calls per subgraph and event loop |
 | `pendingTimeoutMs` | int | 1000 | no | Direct only. Maximum queue wait in milliseconds, within the existing subgraph timeout |
@@ -252,18 +252,20 @@ Each subgraph entry must contain:
 
 Extension-provided `SubgraphClientFactory` implementations can read additional keys from the same per-subgraph config map; it also holds each subgraph's effective `maxResponseBytes`.
 
-### Opting into direct HTTP
+### Direct HTTP and rollback
 
-Start with one measured HTTP subgraph. Add `transport: direct` to its configuration and reload.
+The built-in client selects direct HTTP/1.1 for plain HTTP subgraphs by default.
 The built-in client keeps the same header customizer, batching, decoding and Spring WebFlux filters.
 Leave HTTPS and SSL bundles on `reactor`. A custom `SubgraphClientFactory` still owns its transport.
-Direct mode requires positive integer limits, with `maxResponseBytes` at most 2,147,483,647.
+Direct mode requires positive integer limits. Automatic selection keeps Reactor Netty when
+`maxResponseBytes`, `connectTimeoutMs` or `maxIdleTimeMs` exceeds 2,147,483,647.
+Explicit `transport: direct` rejects incompatible settings during reload.
 
 Each direct client has one FIFO queue per event loop. Size `maxConnections` for the service's
 capacity across all loops and replicas. The default pending count and wait are starting bounds.
 A full queue fails the call immediately. Expired and cancelled calls leave the queue. The overall
 timeout covers waiting, connecting and reading the response. The client never retries a POST.
-To roll back, remove the direct-only keys and the transport setting, then reload. In-flight
+To roll back, remove the direct-only keys and set `transport: reactor`, then reload. In-flight
 operations keep their original pools until they complete or are cancelled.
 
 Monitor Micrometer meters under `feddi.gateway.subgraph.direct.` by `subgraph`. Gauges report
@@ -275,7 +277,7 @@ Watch downstream latency and errors as well as queue wait before raising any cei
 
 ### Subgraph HTTP Calls
 
-The built-in client uses Reactor Netty's `HttpClient` by default. Neither transport uses Spring's `WebClient`, so `WebClientCustomizer` beans do not apply.
+The built-in client selects the outbound transport per subgraph. Neither transport uses Spring's `WebClient`, so `WebClientCustomizer` beans do not apply.
 
 - **Headers**: `DefaultSubgraphClient` forwards `Authorization`, `User-Agent` and the W3C Trace Context headers (`traceparent`, `tracestate`, so that subgraph spans join the client's trace; not `baggage`). If a `SubgraphRequestHeaderCustomizer` bean is registered, it is called after that, so it can add new headers or override forwarded ones.
 - **Connections**: `connectTimeoutMs`, `maxIdleTimeMs` and `maxConnections` (see above).

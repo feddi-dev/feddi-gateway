@@ -93,7 +93,10 @@ public class DefaultSubgraphClientFactory implements SubgraphClientFactory {
             number(config, FeddiGatewayReloadService.MAX_IDLE_TIME_MS, FeddiGatewaySettings.DEFAULT_MAX_IDLE_TIME_MS));
         int connectTimeout = (int) Math.min(connectTimeoutMs, Integer.MAX_VALUE);
 
-        if ("direct".equals(config.get("transport"))) {
+        boolean supported = url.startsWith("http://") && maxResponseBytes <= Integer.MAX_VALUE
+            && connectTimeoutMs <= Integer.MAX_VALUE && pool.maxIdleTimeMs() <= Integer.MAX_VALUE;
+        Object transport = config.getOrDefault("transport", supported ? "direct" : "reactor");
+        if ("direct".equals(transport)) {
             if (!url.startsWith("http://") || maxResponseBytes > Integer.MAX_VALUE) {
                 throw new IllegalArgumentException("Direct transport requires HTTP and maxResponseBytes <= "
                     + Integer.MAX_VALUE + " for " + subgraphName);
@@ -108,7 +111,7 @@ public class DefaultSubgraphClientFactory implements SubgraphClientFactory {
             return new DefaultSubgraphClient(HttpClient.create(), null, url, subgraphName, headerCustomizer,
                 maxResponseBytes, sslContext(subgraphName, config.get(SSL_BUNDLE)), direct);
         }
-        if (!"reactor".equals(config.getOrDefault("transport", "reactor"))
+        if (!"reactor".equals(transport)
             || config.containsKey("maxPendingRequests") || config.containsKey("pendingTimeoutMs")) {
             throw new IllegalArgumentException("Expected transport reactor or direct for " + subgraphName
                 + ". Pending request settings require direct transport");

@@ -102,6 +102,20 @@ class DirectPoolLifecycleTest {
     }
 
     @Test
+    void defaultSelectsOnlySupportedPlainHttpAndHonorsExplicitRollback() {
+        var factory = new DefaultSubgraphClientFactory(null);
+        String url = "http://localhost/graphql";
+        var plain = (DefaultSubgraphClient) factory.create("plain", new SubgraphSettings(Map.of("url", url)));
+        assertThat(plain.directMetrics()).isNotNull();
+        for (var config : java.util.List.<Map<String, Object>>of(
+            Map.of("url", "https://localhost/graphql"), Map.of("url", url, "transport", "reactor"),
+            Map.of("url", url, "maxResponseBytes", Long.MAX_VALUE), Map.of("url", url, "maxIdleTimeMs", Long.MAX_VALUE))) {
+            var client = (DefaultSubgraphClient) factory.create("other", new SubgraphSettings(config));
+            assertThat(client.directMetrics()).isNull();
+        }
+    }
+
+    @Test
     void invalidCandidateLeavesTheActiveGatewayUntouched() {
         reload.reload(definition(Map.of())).block();
         var active = holder.get();
