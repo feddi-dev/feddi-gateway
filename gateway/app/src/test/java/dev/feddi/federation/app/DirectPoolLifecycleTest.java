@@ -4,13 +4,16 @@ import dev.feddi.federation.extension.FeddiGatewayDefinition;
 import dev.feddi.federation.extension.FeddiGatewaySettings;
 import dev.feddi.federation.extension.SubgraphDefinition;
 import dev.feddi.federation.extension.SubgraphSettings;
+import graphql.ExecutionInput;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import reactor.core.publisher.Mono;
 import reactor.core.publisher.Sinks;
+import reactor.netty.http.server.HttpServer;
 
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -66,6 +69,36 @@ class DirectPoolLifecycleTest {
         assertThat(holder.isInitialized()).isFalse();
         assertThatThrownBy(() -> reload.reload(definition(Map.of())).block())
             .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void aSecondStepCanUseTheOldPoolAfterReloadAndTheSocketThenCloses() {
+        var disconnected = Sinks.empty();
+        var server = HttpServer.create().host("127.0.0.1").port(0)
+            .doOnConnection(connection -> connection.onDispose(() -> disconnected.tryEmitEmpty()))
+            .handle((request, response) -> request.receive().then(
+                response.sendString(Mono.just("{\"data\":{\"hello\":\"world\"}}")).then())).bindNow();
+        try {
+            var url = "http://127.0.0.1:" + server.port() + "/graphql";
+            reload.reload(definition(Map.of("url", url, "batching", "none"))).block();
+            var input = ExecutionInput.newExecutionInput().query("{ hello }").build();
+            var firstStep = Sinks.empty();
+            var nextStep = Sinks.empty();
+            var result = holder.withGateway(gateway -> gateway.execute(input).flatMap(first -> {
+                assertThat(first.executionResult().getErrors()).isEmpty();
+                firstStep.tryEmitEmpty();
+                return nextStep.asMono().then(Mono.defer(() -> gateway.execute(input)));
+            })).toFuture();
+            firstStep.asMono().block(Duration.ofSeconds(5));
+            reload.reload(definition(Map.of("transport", "reactor"))).block();
+            nextStep.tryEmitEmpty();
+            var response = Mono.fromFuture(result).block(Duration.ofSeconds(5));
+            assertThat(response.executionResult().getErrors()).isEmpty();
+            disconnected.asMono().block(Duration.ofSeconds(2));
+        } finally {
+            holder.shutdown();
+            server.disposeNow();
+        }
     }
 
     @Test

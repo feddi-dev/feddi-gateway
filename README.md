@@ -245,6 +245,13 @@ Per-subgraph keys in each required `config.yaml` or `config.yml`:
 | `reuseResults` | boolean | `true` | no | Whether a lookup to this subgraph may take an entity from an object a root field of the same request fetched from it with every field the lookup selects (e.g. `product(upc)` from `topProducts`), instead of sending the lookup. Set `false` if the subgraph can resolve a field of the same entity to different values depending on the field that led to it |
 | `sslBundle` | string | none | no | Name of a Spring Boot SSL bundle (`spring.ssl.bundle.*`) for this subgraph's TLS connections (`https` URL) |
 
+Each subgraph entry must contain:
+
+- `schema.graphqls`
+- `config.yaml` or `config.yml`
+
+Extension-provided `SubgraphClientFactory` implementations can read additional keys from the same per-subgraph config map; it also holds each subgraph's effective `maxResponseBytes`.
+
 ### Opting into direct HTTP
 
 Start with one measured HTTP subgraph. Add `transport: direct` to its configuration and reload.
@@ -266,16 +273,9 @@ admission through termination, including connection setup. Counters record `admi
 These can overlap. For example, the operation timeout cancels the underlying HTTP exchange.
 Watch downstream latency and errors as well as queue wait before raising any ceiling.
 
-Each subgraph entry must contain:
-
-- `schema.graphqls`
-- `config.yaml` or `config.yml`
-
-Extension-provided `SubgraphClientFactory` implementations can read additional keys from the same per-subgraph config map; it also holds each subgraph's effective `maxResponseBytes`.
-
 ### Subgraph HTTP Calls
 
-The built-in subgraph client calls subgraphs with Reactor Netty's `HttpClient` (not Spring's `WebClient`, whose per-call overhead costs throughput), so `WebClientCustomizer` beans do not apply. What can be customized:
+The built-in client uses Reactor Netty's `HttpClient` by default. Neither transport uses Spring's `WebClient`, so `WebClientCustomizer` beans do not apply.
 
 - **Headers**: `DefaultSubgraphClient` forwards `Authorization`, `User-Agent` and the W3C Trace Context headers (`traceparent`, `tracestate`, so that subgraph spans join the client's trace; not `baggage`). If a `SubgraphRequestHeaderCustomizer` bean is registered, it is called after that, so it can add new headers or override forwarded ones.
 - **Connections**: `connectTimeoutMs`, `maxIdleTimeMs` and `maxConnections` (see above).

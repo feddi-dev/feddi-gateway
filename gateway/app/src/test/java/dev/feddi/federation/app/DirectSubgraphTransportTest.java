@@ -1,5 +1,6 @@
 package dev.feddi.federation.app;
 
+import dev.feddi.federation.engine.executor.SubgraphTimeoutException;
 import io.netty.channel.EventLoop;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -122,10 +123,11 @@ class DirectSubgraphTransportTest {
         assertThatThrownBy(() -> call(client).block(Duration.ofSeconds(5)))
             .isInstanceOf(java.util.concurrent.RejectedExecutionException.class);
         assertThat(waiting).failsWithin(Duration.ofSeconds(5)).withThrowableOfType(java.util.concurrent.ExecutionException.class)
-            .withCauseInstanceOf(java.util.concurrent.TimeoutException.class);
+            .withCauseInstanceOf(SubgraphTimeoutException.class).withMessageContaining("1000ms");
         assertThat(metrics.pending.sum()).isZero();
         assertThat(metrics.rejected.count()).isEqualTo(1);
         assertThat(metrics.expired.count()).isEqualTo(1);
+        assertThat(metrics.timeouts.count()).isEqualTo(1);
         first.cancel(false);
         assertThat(call(client).block(Duration.ofSeconds(5)).status()).isEqualTo(200);
         assertThat(count).hasValue(2);

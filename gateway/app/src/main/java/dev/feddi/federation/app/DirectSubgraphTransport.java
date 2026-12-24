@@ -1,5 +1,6 @@
 package dev.feddi.federation.app;
 
+import dev.feddi.federation.engine.executor.SubgraphTimeoutException;
 import io.netty.bootstrap.Bootstrap;
 import io.netty.buffer.ByteBufUtil;
 import io.netty.buffer.Unpooled;
@@ -30,6 +31,7 @@ import reactor.netty.http.HttpResources;
 
 import java.net.SocketAddress;
 import java.nio.channels.ClosedChannelException;
+import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.HashSet;
 import java.util.List;
@@ -56,11 +58,15 @@ final class DirectSubgraphTransport {
     private boolean draining;
     private boolean closed;
     private final EventLoop loop;
+    private final String subgraph;
+    private final int limit;
     private final String authority;
     private final String path;
 
     DirectSubgraphTransport(EventLoop loop, SocketAddress address, String authority, String path,
                              Settings settings, int limit, String subgraph) {
+        this.subgraph = subgraph;
+        this.limit = limit;
         this.settings = settings;
         this.metrics = settings.metrics();
         this.loop = loop;
@@ -79,7 +85,7 @@ final class DirectSubgraphTransport {
                 channel.closeFuture().addListener(ignored -> metrics.connections.decrement());
                 channel.pipeline().addLast(
                     new IdleStateHandler(0, 0, settings.idleMillis(), TimeUnit.MILLISECONDS),
-                    new HttpClientCodec(), new HttpObjectAggregator(limit), new Receiver(subgraph, limit));
+                    new HttpClientCodec(), new HttpObjectAggregator(limit), new Receiver());
             }
         });
     }
@@ -271,7 +277,9 @@ final class DirectSubgraphTransport {
         void expire() {
             if (expiry != null) {
                 metrics.expired.increment();
-                abort(new TimeoutException("Subgraph pending request timed out"));
+                metrics.timeouts.increment();
+                abort(new SubgraphTimeoutException(subgraph, Duration.ofMillis(settings.pendingMillis()),
+                    new TimeoutException("Subgraph pending request timed out")));
             }
         }
 
@@ -331,14 +339,7 @@ final class DirectSubgraphTransport {
     }
 
     private final class Receiver extends SimpleChannelInboundHandler<FullHttpResponse> {
-        private final String subgraph;
-        private final int limit;
         private @Nullable Call current;
-
-        Receiver(String subgraph, int limit) {
-            this.subgraph = subgraph;
-            this.limit = limit;
-        }
 
         @Override
         protected void channelRead0(ChannelHandlerContext ctx, FullHttpResponse response) {
