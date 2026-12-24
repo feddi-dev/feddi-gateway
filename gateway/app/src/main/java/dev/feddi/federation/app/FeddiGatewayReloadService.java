@@ -69,10 +69,11 @@ public class FeddiGatewayReloadService {
      *         active gateway is kept
      */
     public Mono<Void> reload(FeddiGatewayDefinition gatewayDefinition) {
-        return Mono.fromCallable(() -> build(gatewayDefinition))
+        return Mono.using(FeddiGatewayHolder.Pools::new, pools -> Mono.fromCallable(() -> build(gatewayDefinition, pools))
             .flatMap(built -> lackingVariableBatching(built.variableBatchingClients())
                 .map(lacking -> withAliasFallback(built, lacking)))
-            .flatMap(gateway -> Mono.fromRunnable(() -> gatewayHolder.set(gateway)));
+            .flatMap(gateway -> Mono.fromRunnable(() -> gatewayHolder.publish(gateway, pools))),
+            FeddiGatewayHolder.Pools::release);
     }
 
     private record BuiltGateway(FeddiFederationGateway gateway, Map<String, BatchingOptions> batching,
@@ -98,7 +99,7 @@ public class FeddiGatewayReloadService {
         return built.gateway().withSubgraphBatching(batching);
     }
 
-    private BuiltGateway build(FeddiGatewayDefinition gatewayDefinition) {
+    private BuiltGateway build(FeddiGatewayDefinition gatewayDefinition, FeddiGatewayHolder.Pools pools) {
         if (gatewayDefinition == null) {
             throw new FeddiGatewayDefinitionException("Gateway definition must not be null");
         }
@@ -149,6 +150,11 @@ public class FeddiGatewayReloadService {
             } catch (IllegalArgumentException e) {
                 // E.g. an invalid URL or sslBundle
                 throw new FeddiGatewayDefinitionException(e.getMessage(), e);
+            }
+            if (clientFactory.getClass() == DefaultSubgraphClientFactory.class
+                && baseClient instanceof DefaultSubgraphClient builtIn && builtIn.directMetrics() != null) {
+                pools.register(builtIn::closePools);
+                log.info("Using direct HTTP for subgraph '{}'", name);
             }
             if (batching.get(name).mode() == BatchingOptions.Mode.VARIABLES) {
                 if (baseClient instanceof DefaultSubgraphClient defaultClient) {

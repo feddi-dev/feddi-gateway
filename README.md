@@ -235,11 +235,36 @@ Per-subgraph keys in each required `config.yaml` or `config.yml`:
 | Key | Type | Default | Required | Meaning |
 | --- | --- | --- | --- | --- |
 | `url` | string | none | yes | GraphQL HTTP endpoint used by the default subgraph client |
+| `transport` | string | `reactor` | no | Built-in outbound client, `reactor` for HTTP or HTTPS, or opt-in `direct` for HTTP/1.1 over plain HTTP |
+| `maxConnections` | int | 256 | no | Concurrent connections per event loop. A configured root value takes precedence |
+| `maxPendingRequests` | int | 256 | no | Direct only. Maximum queued calls per subgraph and event loop |
+| `pendingTimeoutMs` | int | 1000 | no | Direct only. Maximum queue wait in milliseconds, within the existing subgraph timeout |
 | `batching` | string | `none` | no | How entity lookups are batched: `none`, `alias` or `variables` |
 | `batch-max-size` | int | `64` | no | Most entities per batch |
 | `maxResponseBytes` | long | the root `config.yaml`'s | no | Overrides the gateway's `maxResponseBytes` for this subgraph |
 | `reuseResults` | boolean | `true` | no | Whether a lookup to this subgraph may take an entity from an object a root field of the same request fetched from it with every field the lookup selects (e.g. `product(upc)` from `topProducts`), instead of sending the lookup. Set `false` if the subgraph can resolve a field of the same entity to different values depending on the field that led to it |
 | `sslBundle` | string | none | no | Name of a Spring Boot SSL bundle (`spring.ssl.bundle.*`) for this subgraph's TLS connections (`https` URL) |
+
+### Opting into direct HTTP
+
+Start with one measured HTTP subgraph. Add `transport: direct` to its configuration and reload.
+The built-in client keeps the same header customizer, batching, decoding and Spring WebFlux filters.
+Leave HTTPS and SSL bundles on `reactor`. A custom `SubgraphClientFactory` still owns its transport.
+Direct mode requires positive integer limits, with `maxResponseBytes` at most 2,147,483,647.
+
+Each direct client has one FIFO queue per event loop. Size `maxConnections` for the service's
+capacity across all loops and replicas. The default pending count and wait are starting bounds.
+A full queue fails the call immediately. Expired and cancelled calls leave the queue. The overall
+timeout covers waiting, connecting and reading the response. The client never retries a POST.
+To roll back, remove the direct-only keys and the transport setting, then reload. In-flight
+operations keep their original pools until they complete or are cancelled.
+
+Monitor Micrometer meters under `feddi.gateway.subgraph.direct.` by `subgraph`. Gauges report
+`active`, `pending` and `connections`. Timers measure `wait` for queued calls and `service` from
+admission through termination, including connection setup. Counters record `admitted`, `rejected`,
+`expired`, `cancelled`, transport `failures`, `timeouts` and `responses` with status 429 or 503.
+These can overlap. For example, the operation timeout cancels the underlying HTTP exchange.
+Watch downstream latency and errors as well as queue wait before raising any ceiling.
 
 Each subgraph entry must contain:
 

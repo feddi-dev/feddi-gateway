@@ -19,7 +19,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import reactor.netty.http.client.HttpClient;
+import org.junit.jupiter.params.ParameterizedClass;
+import org.junit.jupiter.params.Parameter;
 import reactor.core.publisher.Mono;
 import reactor.netty.DisposableServer;
 import reactor.netty.http.server.HttpServer;
@@ -33,7 +34,13 @@ import java.util.function.Function;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+@ParameterizedClass
+@ValueSource(strings = {"reactor", "direct"})
 class DefaultSubgraphClientBatchTest {
+    @Parameter
+    String transport;
+    private final FeddiGatewayHolder holder = new FeddiGatewayHolder();
+    private final List<DefaultSubgraphClient> clients = new java.util.ArrayList<>();
 
     private static final ObjectMapper JSON = new ObjectMapper();
 
@@ -46,6 +53,8 @@ class DefaultSubgraphClientBatchTest {
 
     @AfterEach
     void stopServer() {
+        holder.shutdown();
+        clients.forEach(DefaultSubgraphClient::closePools);
         if (server != null) {
             server.disposeNow();
         }
@@ -203,7 +212,6 @@ class DefaultSubgraphClientBatchTest {
     void reloadKeepsVariableBatchingWhenSubgraphIsUnreachable() {
         // Port 1 refuses connections; a port freed by a stopped server could be taken by another test's server
         String unreachable = "http://127.0.0.1:1/graphql";
-        var holder = new FeddiGatewayHolder();
 
         reloadService(holder).reload(definition(unreachable, Map.of("batching", "variables"))).block();
 
@@ -213,7 +221,6 @@ class DefaultSubgraphClientBatchTest {
     @Test
     void reloadKeepsVariableBatchingWhenProbeIsInconclusive() {
         start(body -> response(401, "application/json", "{\"errors\":[{\"message\":\"unauthorized\"}]}"));
-        var holder = new FeddiGatewayHolder();
 
         reloadService(holder).reload(definition(url(), Map.of("batching", "variables"))).block();
 
@@ -227,7 +234,6 @@ class DefaultSubgraphClientBatchTest {
             {"data":{"__typename":"Query"},"variableIndex":0}
             {"data":{"__typename":"Query"},"variableIndex":1}
             """));
-        var holder = new FeddiGatewayHolder();
 
         reloadService(holder).reload(definition(url(), Map.of("batching", "variables", "batch-max-size", 8))).block();
 
@@ -264,7 +270,6 @@ class DefaultSubgraphClientBatchTest {
     @Test
     void reloadFallsBackToAliasBatchingWhenSubgraphLacksVariableBatching() {
         start(body -> response(400, "application/json", "{\"errors\":[{\"message\":\"bad request\"}]}"));
-        var holder = new FeddiGatewayHolder();
 
         reloadService(holder).reload(definition(url(), Map.of("batching", "variables", "batch-max-size", "8"))).block();
 
@@ -277,9 +282,10 @@ class DefaultSubgraphClientBatchTest {
             new FeddiGatewayMetrics(new SimpleMeterRegistry()), null, new FeddiGatewayConfigFile());
     }
 
-    private static FeddiGatewayDefinition definition(String url, Map<String, Object> batching) {
+    private FeddiGatewayDefinition definition(String url, Map<String, Object> batching) {
         Map<String, Object> config = new HashMap<>(batching);
         config.put("url", url);
+        config.put("transport", transport);
         return new FeddiGatewayDefinition(Map.of("accounts", new SubgraphDefinition(
             "type Query { user(id: ID!): User } type User { id: ID! name: String }",
             new SubgraphSettings(config))), FeddiGatewaySettings.defaults());
@@ -324,6 +330,10 @@ class DefaultSubgraphClientBatchTest {
     }
 
     private DefaultSubgraphClient client(SubgraphRequestHeaderCustomizer customizer) {
-        return new DefaultSubgraphClient(HttpClient.create(), url(), "accounts", customizer);
+        var factory = new DefaultSubgraphClientFactory(customizer);
+        var client = (DefaultSubgraphClient) factory.create("accounts",
+            new SubgraphSettings(Map.of("url", url(), "transport", transport)));
+        clients.add(client);
+        return client;
     }
 }

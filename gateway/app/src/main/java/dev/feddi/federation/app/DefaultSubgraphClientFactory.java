@@ -5,6 +5,8 @@ import dev.feddi.federation.extension.FeddiGatewaySettings;
 import dev.feddi.federation.extension.SubgraphClientFactory;
 import dev.feddi.federation.extension.SubgraphRequestHeaderCustomizer;
 import dev.feddi.federation.extension.SubgraphSettings;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Metrics;
 import io.netty.buffer.UnpooledByteBufAllocator;
 import io.netty.channel.ChannelOption;
 import io.netty.handler.ssl.SslContext;
@@ -38,6 +40,8 @@ public class DefaultSubgraphClientFactory implements SubgraphClientFactory {
     /** The subgraph config key naming a Spring Boot SSL bundle for the subgraph's TLS connections. */
     static final String SSL_BUNDLE = "sslBundle";
 
+    private final MeterRegistry registry;
+    private final Map<String, DirectTransportMetrics> metrics = new ConcurrentHashMap<>();
     private final @Nullable SubgraphRequestHeaderCustomizer headerCustomizer;
 
     /** Spring Boot's SSL bundles ({@code spring.ssl.bundle.*}), for subgraphs with an {@code sslBundle}. */
@@ -66,6 +70,12 @@ public class DefaultSubgraphClientFactory implements SubgraphClientFactory {
 
     public DefaultSubgraphClientFactory(@Nullable SubgraphRequestHeaderCustomizer headerCustomizer,
                                          @Nullable SslBundles sslBundles) {
+        this(headerCustomizer, sslBundles, Metrics.globalRegistry);
+    }
+
+    DefaultSubgraphClientFactory(@Nullable SubgraphRequestHeaderCustomizer headerCustomizer,
+                                 @Nullable SslBundles sslBundles, MeterRegistry registry) {
+        this.registry = registry;
         this.headerCustomizer = headerCustomizer;
         this.sslBundles = sslBundles;
     }
@@ -82,6 +92,27 @@ public class DefaultSubgraphClientFactory implements SubgraphClientFactory {
             (int) number(config, FeddiGatewayReloadService.MAX_CONNECTIONS, FeddiGatewaySettings.DEFAULT_MAX_CONNECTIONS),
             number(config, FeddiGatewayReloadService.MAX_IDLE_TIME_MS, FeddiGatewaySettings.DEFAULT_MAX_IDLE_TIME_MS));
         int connectTimeout = (int) Math.min(connectTimeoutMs, Integer.MAX_VALUE);
+
+        if ("direct".equals(config.get("transport"))) {
+            if (!url.startsWith("http://") || maxResponseBytes > Integer.MAX_VALUE) {
+                throw new IllegalArgumentException("Direct transport requires HTTP and maxResponseBytes <= "
+                    + Integer.MAX_VALUE + " for " + subgraphName);
+            }
+            var direct = new DirectSubgraphTransport.Settings(
+                positiveInt(config, "maxConnections", pool.maxConnections()),
+                positiveInt(config, "maxIdleTimeMs", pool.maxIdleTimeMs()),
+                positiveInt(config, "connectTimeoutMs", connectTimeout),
+                positiveInt(config, "maxPendingRequests", 256),
+                positiveInt(config, "pendingTimeoutMs", 1000),
+                metrics.computeIfAbsent(subgraphName, name -> new DirectTransportMetrics(registry, name)));
+            return new DefaultSubgraphClient(HttpClient.create(), null, url, subgraphName, headerCustomizer,
+                maxResponseBytes, sslContext(subgraphName, config.get(SSL_BUNDLE)), direct);
+        }
+        if (!"reactor".equals(config.getOrDefault("transport", "reactor"))
+            || config.containsKey("maxPendingRequests") || config.containsKey("pendingTimeoutMs")) {
+            throw new IllegalArgumentException("Expected transport reactor or direct for " + subgraphName
+                + ". Pending request settings require direct transport");
+        }
         HttpClient httpClient = clients.computeIfAbsent(pool, DefaultSubgraphClientFactory::client)
             .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, connectTimeout);
         Map<EventExecutor, HttpClient> byLoop = loopClients.computeIfAbsent(pool, p -> new ConcurrentHashMap<>());
@@ -89,6 +120,14 @@ public class DefaultSubgraphClientFactory implements SubgraphClientFactory {
             loop -> byLoop.computeIfAbsent(loop, l -> client(pool))
                 .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, connectTimeout),
             url, subgraphName, headerCustomizer, maxResponseBytes, sslContext(subgraphName, config.get(SSL_BUNDLE)));
+    }
+
+    private static int positiveInt(Map<String, Object> config, String key, long fallback) {
+        if (config.getOrDefault(key, fallback) instanceof Number value && value.doubleValue() == value.intValue()
+            && value.intValue() > 0) {
+            return value.intValue();
+        }
+        throw new IllegalArgumentException(key + " must be a positive integer");
     }
 
     private static HttpClient client(PoolSettings settings) {
