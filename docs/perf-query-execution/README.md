@@ -2,10 +2,13 @@
 
 ## Latest results
 
-[Managed direct HTTP](06-progress-log.md#managed-direct-http-validation-december-24-2026)
-increased heavy throughput by 9.0% and lowered p95 by 16.7% in two AWS pairs, with
-a 6.3% higher median. One five-product pair gained 18.8% throughput. Keep it opt-in
-while evaluating matched-rate latency and downstream capacity.
+[Default HTTP transport validation](06-progress-log.md#default-http-transport-validation-december-24-2026)
+measured 8.5% higher throughput and 25.3% lower p95 on the heavy query. Its median rose
+26.6% with 50 continuous users and improved in both scheduled-rate pairs. Five-product
+throughput increased 22.2%. See the overload results and rollback guidance before rollout.
+
+The [earlier opt-in study](06-progress-log.md#managed-direct-http-validation-december-24-2026)
+used a tuned Reviews connection limit on both builds.
 
 [Selection-aware parsing validation](06-progress-log.md#selection-aware-parsing-validation-december-22-2026)
 measured 2.65% higher heavy-query throughput and 2.99% lower p95 across two AWS pairs.

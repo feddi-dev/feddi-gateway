@@ -265,8 +265,12 @@ Each direct client has one FIFO queue per event loop. Size `maxConnections` for 
 capacity across all loops and replicas. The default pending count and wait are starting bounds.
 A full queue fails the call immediately. Expired and cancelled calls leave the queue. The overall
 timeout covers waiting, connecting and reading the response. The client never retries a POST.
-To roll back, remove the direct-only keys and set `transport: reactor`, then reload. In-flight
-operations keep their original pools until they complete or are cancelled.
+
+To roll back one subgraph, set `transport: reactor` in its configuration, remove
+`maxPendingRequests` and `pendingTimeoutMs` if present, and reload the gateway definition.
+New operations use Reactor Netty immediately after a successful reload. In-flight operations
+keep their original pools until they complete or are cancelled. A downstream error never
+triggers an automatic switch. Remove `transport: reactor` and reload to restore automatic selection.
 
 Monitor Micrometer meters under `feddi.gateway.subgraph.direct.` by `subgraph`. Gauges report
 `active`, `pending` and `connections`. Timers measure `wait` for queued calls and `service` from

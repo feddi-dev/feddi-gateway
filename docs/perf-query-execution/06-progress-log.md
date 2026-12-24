@@ -223,14 +223,14 @@ latency at a fixed arrival rate. The earlier Fusion run used the prototype.
 
 ## Managed direct HTTP validation, December 24, 2026
 
-**Use as an opt-in for HTTP subgraphs.** Across two AWS heavy-query pairs, the direct client
+**Initial opt-in study.** The [subsequent default validation](#default-http-transport-validation-december-24-2026) supersedes this recommendation. Across two AWS heavy-query pairs, the direct client
 served 9.0% more requests per second and used 10.4% less gateway CPU per request. The p95
 fell 16.7%. The median rose 6.3% (4.07 to 4.32 ms), increasing in both pairs. On five products,
 one pair showed 18.8% more throughput, 18.0% lower median latency and 18.1% lower p95.
 
 ### Implementation and limits
 
-The built-in factory accepts `transport: direct` per plain HTTP subgraph. The default remains
+The built-in factory accepts `transport: direct` per plain HTTP subgraph. At this stage the default remained
 `reactor`, including HTTPS and SSL bundles. Serialization, GraphQL response handling, variable
 batch probes, Spring filters, request header customization and the extension interface stay shared.
 The direct client keeps one FIFO per subgraph and event loop. It limits concurrent work with
@@ -286,4 +286,110 @@ isolate latency at equal throughput or establish the cause of the shift. The ear
 pressure evidence is consistent with the result. Before broad enablement, check matched-rate
 latency, representative mixed traffic, overload and a longer reload/cancellation soak. Start
 with one service. Watch queue wait, timeouts, downstream errors and the service's latency
-objective. Remove the direct-only settings and reload to roll back.
+objective. For the current default, remove direct-only queue settings, set `transport: reactor` and reload to roll back.
+
+## Default HTTP transport validation, December 24, 2026
+
+**Select direct HTTP/1.1 for supported plain HTTP subgraphs by default.** Keep HTTPS on
+Reactor Netty. Operators can set `transport: reactor` per subgraph, remove direct-only queue
+settings and reload. Selection occurs when building the definition. There is no automatic
+failover or replay after a POST. Existing operations drain on their original pools.
+
+The original direct client selected a new loop for each off-loop subscription. In the
+one-connection contract test, ten concurrent requests opened eight channels and sequential
+calls missed reuse. Commit `bcfcf7c` selects one managed loop for those calls per client. Both
+transports now pass the same pool contract. On `c0edbd0`, 201 app unit tests, 368 Spring
+integration tests and 36 Docker end-to-end tests passed. The cached engine suite recorded
+1,869 passes and one assumption skip for the optional fixture writer. App Checkstyle passed.
+
+### AWS method
+
+New staging c6a.8xlarge, four k6, four gateway and eight subgraph hardware threads, benchmark
+`98a624a`. All run IDs below have UTC prefix `20261224-`. Main is `fac1dad`. The first paced
+candidate was the explicit opt-in `df7b18d`. Subsequent candidates used the automatic default
+`c0edbd0`. No per-service connection tuning. Logs confirmed direct HTTP on all four subgraphs
+in each accepted candidate run. Synthetic saturation changed only the benchmark harness.
+The normal 50-user comparison used 120 s warm-up and 120 s measurement.
+
+### Normal workload, 50 continuously active users
+
+| Workload | Main → direct run | Requests/s | p50 ms | p95 ms | CPU ms/request |
+|---|---|---:|---:|---:|---:|
+| Heavy | 054246 → 055030 | 6538 → 7094 | 4.46 → 5.65 | 20.86 → 15.58 | 0.600 → 0.537 |
+| Five products | 060602 → 055818 | 14222 → 17377 | 1.66 → 1.40 | 14.61 → 9.91 | 0.275 → 0.214 |
+
+One pair per workload, main first for heavy, direct first for five products. All checks passed.
+Heavy throughput rose 8.5%, p95 fell 25.3% and estimated CPU per request fell 10.4%.
+On five products throughput rose 22.2%, p95 fell 32.1%, p50 fell 15.4% and CPU per request fell 22.0%.
+**Heavy median latency rose 26.6%** at this concurrency. The earlier tuned comparison used a
+Reviews limit of two on both builds. Its smaller 6.3% median penalty cannot be assumed with
+default settings. CPU ms/request uses four cores times gateway utilization divided by throughput.
+
+### Equal request budgets
+
+Each k6 run scheduled 543,600 heavy queries using 96 workers, 36 seconds per rate. Each row
+uses 30 seconds by scheduled slot, excluding five seconds at the start and one at the end.
+All requests completed, with no failed checks, dropped iterations or HTTP failures. The table
+shows main → direct for the two pairs in opposite orders.
+
+| Main → direct run | Scheduled/s | HTTP p50 ms | HTTP p95 ms | HTTP p99 ms | Start delay p95 ms | Scheduled to finish p95 ms |
+|---|---:|---:|---:|---:|---:|---:|
+| 041046 → 042031 | 3500 | 1.29 → 1.21 | 3.83 → 3.88 | 8.23 → 8.67 | 2.43 → 2.57 | 6.71 → 6.86 |
+| 051932 → 050939 | 3500 | 1.30 → 1.22 | 3.76 → 3.54 | 7.89 → 7.82 | 2.43 → 2.29 | 6.57 → 6.29 |
+| 041046 → 042031 | 5500 | 3.77 → 2.63 | 15.45 → 13.23 | 27.94 → 24.94 | 12.27 → 12.18 | 25.64 → 23.82 |
+| 051932 → 050939 | 5500 | 3.52 → 2.70 | 13.82 → 12.43 | 23.51 → 22.80 | 11.09 → 10.55 | 22.73 → 21.64 |
+| 041046 → 042031 | 6100 | 6.32 → 3.80 | 26.18 → 17.62 | 38.58 → 30.73 | 43.43 → 14.90 | 60.66 → 29.49 |
+| 051932 → 050939 | 6100 | 5.81 → 3.99 | 21.62 → 16.99 | 33.17 → 28.23 | 14.07 → 22.43 | 30.80 → 36.02 |
+
+Median HTTP latency improved at all three rates in both orders. The strongest evidence for
+tail improvement is at 5,500/s. Workers can catch up in bursts. At 6,100/s, scheduled-to-finish
+p95 changed direction on repeat, so avoid a general tail claim at this rate.
+
+### Sustained saturation and recovery
+
+Runs 044221 (main) and 045605 (default), 279 s warm-up and 279 s measured. Each stage
+used constant users. The harness allowed three seconds between stages. In the constrained
+stage only, a Reviews middleware accepted up to four simultaneous calls across the service
+and alternated 429 and 503 for excess calls. The gateway returned HTTP 200 GraphQL responses
+containing subgraph errors. Count those requests once as refusals even if they have multiple
+errors. A refusal requires a Reviews SUBGRAPH_ERROR ending in 429 or 503. Only those errors
+and dependent non-null errors are allowed together. Count successful responses separately.
+There were zero unexpected errors or dropped iterations. The initial 042816 diagnostic failed
+its stricter message check and is excluded from comparisons.
+
+| Stage | Users | Seconds | Total/s | Successful/s | Refused | Success p50 ms | Success p95 ms |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Healthy | 25 | 30 | 5304 → 5586 | 5304 → 5586 | 0% | 3.44 → 3.18 | 9.35 → 9.10 |
+| Busy | 160 | 100 | 5831 → 6295 | 5831 → 6295 | 0% | 19.62 → 16.63 | 53.68 → 45.52 |
+| Constrained | 50 | 100 | 5892 → 6520 | 4555 → 4524 | 22.69% → 30.61% | 5.39 → 5.08 | 21.48 → 18.49 |
+| Recovery | 25 | 40 | 5803 → 6115 | 5803 → 6115 | 0% | 3.38 → 3.24 | 7.88 → 6.87 |
+
+The first five seconds of recovery had zero errors on both builds. k6 averaged about 94%
+of its assigned CPU on direct during the busy interval, limiting capacity conclusions.
+The constrained workload completed 0.7% fewer successful requests per second on direct
+while submitting 10.7% more. Faster failures can increase demand in closed-loop traffic.
+
+### Equal request budgets with Reviews rejecting excess calls
+
+Runs 052715 (main) and 053500 (default) used the same client pacing as above and the same
+four-call limit. Both completed all 543,600 slots. No unexpected failures occurred.
+
+| Scheduled/s | Successful/s by scheduled slot | Refused | Success p95 ms | Start delay p95 ms |
+|---|---:|---:|---:|---:|
+| 3500 | 3332 → 3326 | 4.80% → 4.98% | 4.48 → 4.66 | 4.00 → 4.57 |
+| 5500 | 4238 → 4262 | 22.94% → 22.50% | 21.16 → 17.44 | 24.55 → 14.91 |
+| 6100 | 4576 → 4379 | 24.98% → 28.22% | 36.09 → 19.74 | 1133.30 → 18.95 |
+
+The refusal gap narrowed at 3,500 and 5,500/s. The generator fell far behind schedule on main
+at 6,100/s. That row cannot establish comparable arrival rates. This single pair supports
+load sensitivity and does not establish an exact cause.
+
+### Operational decision
+
+Keep downstream capacity enforcement at the service. Gateway queue bounds and deadlines
+protect local resources. The per-loop connection setting cannot guarantee a shared service
+budget across all workers and replicas. Do not apply a workload-specific cap globally.
+Canary the default against representative traffic. Track successful throughput, p50, p95,
+queue wait, timeouts and downstream refusals against local objectives. Roll back affected
+subgraphs on a breach. A mixed-workload isolation test and a long soak are still needed
+before making broader reliability claims.
