@@ -42,24 +42,28 @@ public class TimeoutAwareSubgraphClient implements SubgraphClient {
 
     @Override
     public Mono<ExecutionResult> execute(OperationDefinition operation, Map<String, Object> variables, FeddiGatewayRequestContext context) {
-        return delegate.execute(operation, variables, context)
-            // Named so that timeout() does not derive a description from the operator chain on every call
-            .name(subgraphName)
-            .timeout(timeout, timer())
-            .onErrorMap(TimeoutException.class,
-                e -> new SubgraphTimeoutException(subgraphName, timeout, e));
+        return withTimeout(delegate.execute(operation, variables, context));
     }
 
     @Override
     public Mono<List<ExecutionResult>> executeBatch(OperationDefinition operation,
                                                     List<Map<String, Object>> variableSets,
                                                     FeddiGatewayRequestContext context) {
-        return delegate.executeBatch(operation, variableSets, context)
+        return withTimeout(delegate.executeBatch(operation, variableSets, context));
+    }
+
+    private <T> Mono<T> withTimeout(Mono<T> call) {
+        return call
             // Named so that timeout() does not derive a description from the operator chain on every call
             .name(subgraphName)
             .timeout(timeout, timer())
             .onErrorMap(TimeoutException.class,
-                e -> new SubgraphTimeoutException(subgraphName, timeout, e));
+                e -> {
+                    if (delegate instanceof DefaultSubgraphClient builtIn && builtIn.directMetrics() != null) {
+                        builtIn.directMetrics().timeouts.increment();
+                    }
+                    return new SubgraphTimeoutException(subgraphName, timeout, e);
+                });
     }
 
     /** The event loop of the calling thread as a scheduler, or {@link Schedulers#parallel()} off an event loop. */

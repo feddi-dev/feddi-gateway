@@ -34,6 +34,11 @@ public final class SchemaZipBuilder {
      * @return the ZIP file as a byte array
      */
     public static byte[] createZip(Map<String, String> subgraphSdls, Map<String, String> subgraphUrls, Long timeoutMs) {
+        return createZip(subgraphSdls, subgraphUrls, timeoutMs, "");
+    }
+
+    static byte[] createZip(Map<String, String> subgraphSdls, Map<String, String> subgraphUrls, Long timeoutMs,
+                            String subgraphOptions) {
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         try (ZipOutputStream zos = new ZipOutputStream(baos)) {
             // Add root config.yaml if timeout is specified
@@ -59,7 +64,7 @@ public final class SchemaZipBuilder {
                 zos.closeEntry();
 
                 // Generate and add config.yaml with WireMock URL
-                String configYaml = "url: " + url + "\n";
+                String configYaml = "url: " + url + "\n" + subgraphOptions;
                 zos.putNextEntry(new ZipEntry("subgraphs/" + name + "/config.yaml"));
                 zos.write(configYaml.getBytes());
                 zos.closeEntry();

@@ -17,7 +17,10 @@ import org.slf4j.LoggerFactory;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.netty.DisposableServer;
-import reactor.netty.http.client.HttpClient;
+import org.junit.jupiter.params.Parameter;
+import org.junit.jupiter.params.ParameterizedClass;
+import dev.feddi.federation.extension.FeddiGatewaySettings;
+import dev.feddi.federation.extension.SubgraphSettings;
 import reactor.netty.http.server.HttpServer;
 
 import java.util.Collections;
@@ -29,7 +32,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** Single requests of {@link DefaultSubgraphClient}: how it reads subgraph responses and subgraph URLs. */
+@ParameterizedClass
+@ValueSource(strings = {"reactor", "direct"})
 class DefaultSubgraphClientTest {
+    @Parameter
+    String transport;
+    private final List<DefaultSubgraphClient> clients = new java.util.ArrayList<>();
 
     private static final OperationDefinition QUERY = Parser.parse("query ($id: ID!) { user(id: $id) { name } }")
         .getDefinitionsOfType(OperationDefinition.class).get(0);
@@ -39,6 +47,7 @@ class DefaultSubgraphClientTest {
 
     @AfterEach
     void stopServer() {
+        clients.forEach(DefaultSubgraphClient::closePools);
         if (server != null) {
             server.disposeNow();
         }
@@ -204,8 +213,12 @@ class DefaultSubgraphClientTest {
     @ParameterizedTest
     @ValueSource(strings = {"https://subgraph.example/graphql", "https://subgraph.example:8443/graphql",
         "http://[::1]/graphql", "http://[::1]:4001/graphql"})
-    void acceptsHttpsAndIpv6Urls(String url) {
-        assertThat(client(url)).isNotNull();
+    void validatesHttpsAndIpv6Urls(String url) {
+        if (url.startsWith("https:") && transport.equals("direct")) {
+            assertThatThrownBy(() -> client(url)).hasMessageContaining("requires HTTP");
+        } else {
+            assertThat(client(url)).isNotNull();
+        }
     }
 
     private ExecutionResult execute(Map<String, Object> variables) {
@@ -236,11 +249,14 @@ class DefaultSubgraphClientTest {
         return "http://localhost:" + server.port() + "/graphql";
     }
 
-    private static DefaultSubgraphClient client(String url) {
-        return new DefaultSubgraphClient(HttpClient.create(), url, "accounts", null);
+    private DefaultSubgraphClient client(String url) {
+        return client(url, FeddiGatewaySettings.DEFAULT_MAX_RESPONSE_BYTES);
     }
 
-    private static DefaultSubgraphClient client(String url, long maxResponseBytes) {
-        return new DefaultSubgraphClient(HttpClient.create(), url, "accounts", null, maxResponseBytes);
+    private DefaultSubgraphClient client(String url, long maxResponseBytes) {
+        var client = (DefaultSubgraphClient) new DefaultSubgraphClientFactory(null).create("accounts",
+            new SubgraphSettings(Map.of("url", url, "transport", transport, "maxResponseBytes", maxResponseBytes)));
+        clients.add(client);
+        return client;
     }
 }

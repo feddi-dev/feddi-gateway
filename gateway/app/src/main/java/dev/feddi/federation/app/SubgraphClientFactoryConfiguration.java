@@ -2,6 +2,7 @@ package dev.feddi.federation.app;
 
 import dev.feddi.federation.extension.SubgraphClientFactory;
 import dev.feddi.federation.extension.SubgraphRequestHeaderCustomizer;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -28,7 +29,7 @@ public class SubgraphClientFactoryConfiguration {
     @Bean
     @ConditionalOnMissingBean(SubgraphClientFactory.class)
     public SubgraphClientFactory subgraphClientFactory(@Nullable SubgraphRequestHeaderCustomizer headerCustomizer,
-                                                         ObjectProvider<SslBundles> sslBundles) {
-        return new DefaultSubgraphClientFactory(headerCustomizer, sslBundles.getIfAvailable());
+                                                         ObjectProvider<SslBundles> sslBundles, MeterRegistry registry) {
+        return new DefaultSubgraphClientFactory(headerCustomizer, sslBundles.getIfAvailable(), registry);
     }
 }

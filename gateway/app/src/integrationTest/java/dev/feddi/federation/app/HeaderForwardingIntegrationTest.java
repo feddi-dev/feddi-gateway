@@ -13,10 +13,18 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.reactivestreams.Publisher;
+import org.springframework.core.io.buffer.DataBuffer;
+import org.springframework.core.io.buffer.DataBufferUtils;
+import org.springframework.http.server.reactive.ServerHttpResponseDecorator;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.web.reactive.function.client.WebClient;
 
+import org.springframework.web.server.WebFilter;
+import reactor.core.publisher.Mono;
+
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.function.BiConsumer;
 
@@ -38,13 +46,39 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @Import(HeaderForwardingIntegrationTest.TestConfig.class)
 public class HeaderForwardingIntegrationTest {
 
-    // Registers the bean only — carries no test-specific behavior itself, so there's
-    // nothing here a test's Arrange step needs to reach back up for. Each test configures
-    // ConfigurableTestHeaderCustomizer's actual behavior as the first thing it does,
-    // right next to the request it then sends — same shared-resource-reconfigured-
-    // per-test shape as subgraphServer.resetStubs() below.
     @TestConfiguration
     static class TestConfig {
+        @Bean
+        WebFilter responseFilter() {
+            return (exchange, chain) -> {
+                if (!exchange.getRequest().getHeaders().containsHeader("X-Test-Filter")) {
+                    return chain.filter(exchange);
+                }
+                var request = exchange.getRequest().mutate().header("Authorization", "Bearer filtered").build();
+                var response = new ServerHttpResponseDecorator(exchange.getResponse()) {
+                    @Override
+                    public Mono<Void> writeWith(Publisher<? extends DataBuffer> body) {
+                        return super.writeWith(DataBufferUtils.join(body).map(buffer -> {
+                            try {
+                                String json = buffer.toString(StandardCharsets.UTF_8);
+                                byte[] bytes = json.replace("world", "filtered").getBytes(StandardCharsets.UTF_8);
+                                getHeaders().setContentLength(bytes.length);
+                                return bufferFactory().wrap(bytes);
+                            } finally {
+                                DataBufferUtils.release(buffer);
+                            }
+                        }));
+                    }
+                };
+                response.beforeCommit(() -> {
+                    response.setStatusCode(org.springframework.http.HttpStatus.ACCEPTED);
+                    response.getHeaders().set("X-Filtered", "yes");
+                    return Mono.empty();
+                });
+                return chain.filter(exchange.mutate().request(request).response(response).build());
+            };
+        }
+
         @Bean
         ConfigurableTestHeaderCustomizer testHeaderCustomizer() {
             return new ConfigurableTestHeaderCustomizer();
@@ -82,6 +116,10 @@ public class HeaderForwardingIntegrationTest {
         }
         """;
 
+    String transport() {
+        return "reactor";
+    }
+
     @BeforeAll
     void setup() {
         gatewayClient = WebClient.builder()
@@ -95,7 +133,7 @@ public class HeaderForwardingIntegrationTest {
         // Upload schema to gateway
         Map<String, String> sdls = Map.of("test", SUBGRAPH_SDL);
         Map<String, String> urls = Map.of("test", subgraphServer.getUrl());
-        byte[] zip = SchemaZipBuilder.createZip(sdls, urls);
+        byte[] zip = SchemaZipBuilder.createZip(sdls, urls, null, "transport: " + transport() + "\n");
         uploadSchemaToGateway(zip);
     }
 
@@ -111,6 +149,20 @@ public class HeaderForwardingIntegrationTest {
         // Test execution order isn't guaranteed, so without this a customizer behavior
         // set by one test could still be active when an unrelated test runs next.
         headerCustomizer.setBehavior((headers, context) -> { });
+    }
+
+    @Test
+    void webFilterCanChangeRequestHeadersAndRewriteResponseHeadersAndBody() {
+        subgraphServer.resetStubs();
+        subgraphServer.stubFor("{ hello }", Map.of(), Map.of("data", Map.of("hello", "world")), null, null);
+        var response = gatewayClient.post().uri("/graphql").contentType(MediaType.APPLICATION_JSON)
+            .header("X-Test-Filter", "yes").bodyValue(Map.of("query", "{ hello }"))
+            .retrieve().toEntity(Map.class).block();
+        assertNotNull(response);
+        assertEquals("Bearer filtered", subgraphServer.getRecordedRequests().getFirst().headers().get("authorization"));
+        assertEquals(202, response.getStatusCode().value());
+        assertEquals("yes", response.getHeaders().getFirst("X-Filtered"));
+        assertEquals(Map.of("data", Map.of("hello", "filtered")), response.getBody());
     }
 
     @Test

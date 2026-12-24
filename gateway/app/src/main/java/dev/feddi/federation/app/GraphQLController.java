@@ -80,10 +80,14 @@ public class GraphQLController {
     }
 
     private Mono<DataBuffer> executeQuery(GraphQLRequest request, ServerRequest httpRequest, DataBufferFactory buffers) {
+        return gatewayHolder.withGateway(gateway -> executeQuery(request, httpRequest, buffers, gateway));
+    }
+
+    private Mono<DataBuffer> executeQuery(GraphQLRequest request, ServerRequest httpRequest, DataBufferFactory buffers,
+                                          FeddiFederationGateway gateway) {
         String clientName = httpRequest.headers().firstHeader("graphql-client-name");
         String clientVersion = httpRequest.headers().firstHeader("graphql-client-version");
 
-        FeddiFederationGateway gateway = gatewayHolder.get();
         if (gateway == null) {
             log.warn("GraphQL request received but feddi Gateway not initialized");
             return Mono.error(new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
