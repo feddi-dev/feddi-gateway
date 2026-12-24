@@ -353,3 +353,12 @@ and lowered p50 by 4.27% and p95 by 13.35% versus default main. Against uncapped
 direct, p50 fell 24.11% and p95 rose 24.12%. Equally capped main had a 3.91%
 median advantage relative to its own p50 in a single control run. Keep limits
 configurable. No change to the published CPU profile or production defaults.
+
+## Adaptive concurrency (December 23, 2026)
+
+[Fourteen AWS measurements](19-netty-production-plan.md#adaptive-concurrency-study)
+on the direct prototype. One FIFO and automatic control reached 7,330 requests/s
+versus 7,271 with the fixed Reviews cap. Under an extra 4 ms service delay, the best
+adaptive trial sustained 2,824/s versus 3,647 at default settings and 1,599 with the
+fixed cap. Retain manual limits and plan bounded queueing. Automatic control remains
+experimental. No production change.

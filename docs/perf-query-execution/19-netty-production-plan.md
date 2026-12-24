@@ -4,6 +4,8 @@ Claude handoff • December 23, 2026 • `feddi-dev/feddi-gateway`
 
 ## Decision
 
+[Adaptive concurrency experiments](#adaptive-concurrency-study) found that a low fixed cap and several automatic limits lose throughput when a service becomes slower. Keep per-destination settings and bounded admission. Leave automatic enforcement off until it handles baseline latency changes.
+
 Keep the current Reactor Netty client as the default during validation. The direct HTTP/1.1 prototype is worth developing behind an opt-in setting. The median improved at equal scheduled rates through 6,100 requests/s and at 25 concurrent users, but worsened at 50. On a fresh host, a per-subgraph concurrency limit mitigated the 50-user slowdown. See the timing and capacity study below for its p95 cost. A throughput gain alone does not settle the latency tradeoff.
 
 Start a clean branch from current main. Review [the prototype diff](https://github.com/feddi-dev/feddi-gateway/compare/fac1dad...f1adba2) and port the tests in `75a5a05` first. Use `f1adba2` on `perf/netty-subgraph-prototype` as the reference implementation. Keep the two earlier tuning branches separate. The [experiment log](18-transport-handoff.md) records the rationale and AWS setup. Read the gateway and load-testing CLAUDE files before starting.
@@ -105,6 +107,56 @@ maxConnections: 2
 The value is per event loop and per destination, not a fleet-wide limit. A gateway-level maxConnections setting currently overrides a subgraph value in FeddiGatewayReloadService.withClientSettings. Verify the effective value before testing. No production config or defaults were changed. Avoid hardcoding a subgraph name, a global cap or an adaptive policy based on this one workload.
 
 Before rollout, repeat the equally tuned comparison on a fresh host, test a representative production query mix and TLS, and bound pending acquires with cancellation and deadlines. Instrument queue time and occupancy separately from downstream response time. Roll back the cap if queue wait, p95 or timeouts violate the service objective. Keep the original benchmark profile for like-for-like comparisons.
+
+## Adaptive concurrency study
+
+**Keep automatic tuning experimental.** On the direct HTTP prototype, a bounded queue per destination and event loop could protect a busy subgraph. The tested latency algorithms also limited healthy services when their baseline response time changed. Separate the decision to bound queues from the decision to tune concurrency automatically.
+
+### What is configuration and what requires code
+
+- The existing built-in client supports `maxConnections`. This is a connection ceiling per event loop and destination, not a request rate or a fleet-wide concurrency limit. With HTTP/1.1 and one call per channel it limits active calls. A gateway-wide value overrides an individual subgraph value. Check the effective setting. Include all loops, replicas and other callers when budgeting a downstream's capacity.
+- Keep defaults for unmeasured services. Lower a limit only where load tests show that more in-flight work stops increasing completions or hurts a latency objective. Measure both ends of the queue. The prior Reviews value of two is workload-specific. At a fixed rate, a higher baseline round-trip time requires more in-flight requests.
+- Add production safeguards independently. Limit pending work by time and count. Use remaining request deadlines so callers do not spend their entire budget waiting for a channel. Remove cancelled waiters promptly, give back permits exactly once and map admission failures into the normal subgraph error path. Do not retry mutations automatically. Report admitted, active, queued, rejected and expired counts, queue wait, service time, timeout rate and HTTP 429/503 per destination. Keep request and response hooks intact.
+- A later automatic controller should initially run in observation mode. Compare its proposed changes with observed throughput, error signals and queue time. Use an explicit hard ceiling. Check for slowdowns due to network latency, mixed operations and genuine overload before enabling enforcement.
+
+### Same-host AWS measurements
+
+Four gateway, four k6 and eight subgraph hardware threads on one staging c6a.8xlarge, benchmark `98a624a`, 50 users, 120 seconds warm-up and 120 measured. All 14 runs passed checks with no HTTP failures or dropped iterations. The control is the unmodified direct Netty prototype `f1adba2`. This study does not compare with merged main. Run IDs use UTC. The two repeated heavy rows average per-run summaries in opposite orders, with other tests between pairs.
+
+| Heavy query | Requests/s | p50 ms | p95 ms | Runs |
+|---|---:|---:|---:|---|
+| Default direct | 7,174 | 5.72 | 14.76 | 20261223-230233 |
+| Fixed Reviews limit 2 | 7,271 | 4.46 | 17.50 | 20261223-231955, 20261224-004603 |
+| Adaptive with FixedChannelPool | 6,995 | 4.23 | 19.13 | 20261223-231213 |
+| Adaptive with a single queue | 7,330 | 4.47 | 17.28 | 20261223-232741, 20261224-003814 |
+| Single queue with capacity probes | 7,325 | 4.63 | 16.92 | 20261224-002217 |
+
+The single queue beat the fixed limit by 0.8% throughput. Its median was 0.2% higher and its p95 1.2% lower. The second pair differed by only 10 requests/s. There is no clear performance case for the extra complexity. Compared with the one default run, the single queue improved the median by 21.8% but raised p95 by 17.0%. On five products the single queue measured 16,945 requests/s, 1.39 ms p50 and 10.92 ms p95 (20261223-233525), versus 16,862, 1.40 and 11.06 ms with fixed Reviews limit 2 (20261223-234311).
+
+The controller had no knowledge of subgraph names. In the two heavy single-queue runs, 312 of 320 sampled Reviews limits were two, the rest three. Around 61% of Reviews calls waited. The three other services had less than 0.1% waiting. In the five-product case Inventory also queued. Samples cover the last 20 reports per loop, roughly 100 seconds. The app tests, focused Spring integration suites and Checkstyle passed on each branch. Tests include queued cancellation, recovery, ceilings, explicit overload and probe rollback as applicable.
+
+### When the downstream became slower
+
+Only the diagnostic harness changed. The Reviews .NET middleware requested an extra four milliseconds of asynchronous delay from second 40 through 80, triggered by a test User-Agent. This simulated extra service time, not an overloaded server or a 429 response. We measured seconds 10–40, 50–80 and 90–120 separately. The intervening 10-second transitions are excluded. Each variant ran once. Use phase-specific metrics, never the aggregate rate.
+
+| Variant | Before /s | Delayed /s | Delayed p50 ms | Delayed p95 ms | After /s | Run |
+|---|---:|---:|---:|---:|---:|---|
+| Default direct | 6,940 | 3,647 | 12.96 | 21.51 | 7,260 | 20261224-001426 |
+| Fixed Reviews limit 2 | 6,903 | 1,599 | 29.72 | 39.81 | 7,252 | 20261223-235843 |
+| Single queue | 6,898 | 1,848 | 28.35 | 37.99 | 7,239 | 20261223-235058 |
+| Capacity probe | 6,968 | 2,773 | 18.99 | 24.26 | 7,296 | 20261224-000637 |
+| Relative delay probe | 6,942 | 2,824 | 18.49 | 29.07 | 7,250 | 20261224-003013 |
+
+The probes recovered some lost throughput, but even the fastest adaptive result trailed the default by 22.6% during the delay. Low limits left the gateway and subgraphs with idle CPU while requests waited for admission. The stable workload could not expose that weakness. No evidence here establishes safe behavior under sustained overload, low traffic, TLS, multiple replicas or live production traffic.
+
+### Prototype references
+
+- `perf/adaptive-subgraph-limit`, `df26b58`. Starts at up to eight calls. Every half second estimates excess concurrency from completed service time above the fastest local sample. Decreases when excess is high and increases under low excess with demand. Halves the limit on 429 or 503. Uses the original FixedChannelPool as well as an application queue.
+- `perf/adaptive-single-queue`, `c852a77`. Moves admission to a single FIFO and uses SimpleChannelPool. Retains the permit during outstanding connects after cancellation. The prototype's queue size of 1,024 is an experimental bound. This is not a production recommendation.
+- `perf/adaptive-capacity-probe`, `2b9efac`. Under sustained queueing tries one extra slot and reverts if completions do not improve by 5%. A short cooldown limits repeated probes.
+- `perf/adaptive-delay-ratio`, `be76476`. Also compares the mean with the fastest window sample and probes sooner. The sample minimum is sensitive to operation mix. Do not port this rule as a default.
+
+The archived benchmark variants and analysis script are in the sibling benchmark results directory under `20261223-230233/session`. None of these changes were merged. The instance was terminated and its volume deletion verified.
 
 ## Implementation sequence
 

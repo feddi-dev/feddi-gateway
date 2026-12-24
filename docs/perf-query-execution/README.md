@@ -2,6 +2,9 @@
 
 ## Latest results
 
+[Adaptive concurrency study](19-netty-production-plan.md#adaptive-concurrency-study).
+Automatic limits matched a tuned fixed cap under steady load but throttled too aggressively when baseline latency increased.
+
 [Netty production plan and median latency study](19-netty-production-plan.md)
 finds lower heavy-query p50 at equal scheduled rates and 25 users, higher p50
 at 50 users and lower p95 in both concurrency tests. A [follow-up study](19-netty-production-plan.md#reviews-concurrency-and-the-heavy-query-median) measured the effect of subgraph capacity and per-destination connection limits.

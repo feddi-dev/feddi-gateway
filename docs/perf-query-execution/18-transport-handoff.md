@@ -4,6 +4,8 @@ Handoff for Claude • December 23, 2026 • `feddi-dev/feddi-gateway`
 
 **Start with [the production plan and p50 investigation](19-netty-production-plan.md).** The original benchmark results below remain useful context. It includes the Reviews concurrency mitigation, its p95 tradeoff and release criteria.
 
+[Fourteen additional AWS runs](19-netty-production-plan.md#adaptive-concurrency-study) tested fixed and automatic subgraph concurrency limits. Keep automatic enforcement experimental.
+
 ## Goal and current state
 
 Find a general improvement to throughput and latency for GraphQL federation while keeping Spring Boot, WebFlux and user extension beans intact. PR #145 is merged. Use `fac1dad63bba5c02c085769ea5e2a92895b0cec2` as the control. The three experiments share a test-only commit `75a5a05` on top of that control. They are independent until a gain is confirmed.
