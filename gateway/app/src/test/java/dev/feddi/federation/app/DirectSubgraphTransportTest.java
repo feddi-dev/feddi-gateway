@@ -1,7 +1,9 @@
 package dev.feddi.federation.app;
 
 import dev.feddi.federation.engine.executor.SubgraphTimeoutException;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.netty.channel.EventLoop;
+import io.netty.handler.codec.http.HttpHeaderNames;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -12,10 +14,14 @@ import reactor.core.publisher.Sinks;
 import reactor.netty.DisposableServer;
 import reactor.netty.http.HttpResources;
 import reactor.netty.http.server.HttpServer;
+import reactor.netty.tcp.TcpServer;
 
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -26,7 +32,7 @@ class DirectSubgraphTransportTest {
     private DisposableServer server;
     private DirectSubgraphTransport transport;
     private final DirectTransportMetrics metrics = new DirectTransportMetrics(
-        new io.micrometer.core.instrument.simple.SimpleMeterRegistry(), "test");
+        new SimpleMeterRegistry(), "test");
 
     @AfterEach
     void stop() {
@@ -121,8 +127,8 @@ class DirectSubgraphTransportTest {
         arrived.asMono().block(Duration.ofSeconds(5));
         var waiting = call(client).toFuture();
         assertThatThrownBy(() -> call(client).block(Duration.ofSeconds(5)))
-            .isInstanceOf(java.util.concurrent.RejectedExecutionException.class);
-        assertThat(waiting).failsWithin(Duration.ofSeconds(5)).withThrowableOfType(java.util.concurrent.ExecutionException.class)
+            .isInstanceOf(RejectedExecutionException.class);
+        assertThat(waiting).failsWithin(Duration.ofSeconds(5)).withThrowableOfType(ExecutionException.class)
             .withCauseInstanceOf(SubgraphTimeoutException.class).withMessageContaining("1000ms");
         assertThat(metrics.pending.sum()).isZero();
         assertThat(metrics.rejected.count()).isEqualTo(1);
@@ -188,7 +194,7 @@ class DirectSubgraphTransportTest {
         "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n"})
     void neverReplaysAPostAfterABrokenResponse(String wire) {
         var count = new AtomicInteger();
-        server = reactor.netty.tcp.TcpServer.create().host("127.0.0.1").port(0)
+        server = TcpServer.create().host("127.0.0.1").port(0)
             .handle((in, out) -> in.receive().next().flatMap(ignored -> {
                 count.incrementAndGet();
                 return out.sendString(Mono.just(wire)).then();
@@ -204,10 +210,52 @@ class DirectSubgraphTransportTest {
     void ignoresInformationalResponsesAndDecodesChunkedTrailers() {
         String wire = "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n"
             + "Connection: close\r\n\r\n2\r\nok\r\n0\r\nX-End: yes\r\n\r\n";
-        server = reactor.netty.tcp.TcpServer.create().host("127.0.0.1").port(0)
+        server = TcpServer.create().host("127.0.0.1").port(0)
             .handle((in, out) -> in.receive().next().then(out.sendString(Mono.just(wire)).then())).bindNow();
         var result = call(client(100)).block(Duration.ofSeconds(5));
         assertThat(result.status()).isEqualTo(200);
         assertThat(result.body()).asString(StandardCharsets.UTF_8).isEqualTo("ok");
+    }
+
+    @Test
+    void customizerCannotOverrideWireFramingAndPooledResponsesKeepTheirOwnBytes() {
+        var connections = ConcurrentHashMap.<String>newKeySet();
+        server = HttpServer.create().host("127.0.0.1").port(0)
+            .doOnConnection(connection -> connections.add(connection.channel().id().asLongText()))
+            .handle((request, response) -> {
+                var headers = request.requestHeaders();
+                String prefix = headers.get(HttpHeaderNames.CONTENT_LENGTH) + "/"
+                    + headers.contains(HttpHeaderNames.TRANSFER_ENCODING) + "/"
+                    + headers.get(HttpHeaderNames.AUTHORIZATION) + "/";
+                return response.sendString(request.receive().aggregate().asString().map(body -> prefix + body));
+            }).bindNow();
+        var client = client(100);
+        var first = client.post("first".getBytes(StandardCharsets.UTF_8), headers -> {
+            headers.set(HttpHeaderNames.CONTENT_LENGTH, 1);
+            headers.set(HttpHeaderNames.TRANSFER_ENCODING, "chunked");
+            headers.set(HttpHeaderNames.AUTHORIZATION, "Bearer first");
+        }).block(Duration.ofSeconds(5));
+        var second = call(client).block(Duration.ofSeconds(5));
+        assertThat(connections).hasSize(1);
+        assertThat(first.body()).asString(StandardCharsets.UTF_8).isEqualTo("5/false/Bearer first/first");
+        assertThat(second.body()).asString(StandardCharsets.UTF_8).isEqualTo("2/false/null/{}");
+    }
+
+    @Test
+    void idleChannelIsEvictedAndTheNextRequestOpensAFreshConnection() {
+        var disconnected = Sinks.empty();
+        var connections = new AtomicInteger();
+        server = HttpServer.create().host("127.0.0.1").port(0)
+            .doOnConnection(connection -> {
+                connections.incrementAndGet();
+                connection.onDispose(() -> disconnected.tryEmitEmpty());
+            })
+            .handle((request, response) -> request.receive().then(response.sendString(Mono.just("ok")).then()))
+            .bindNow();
+        var client = client(100);
+        assertThat(call(client).block(Duration.ofSeconds(5)).status()).isEqualTo(200);
+        disconnected.asMono().block(Duration.ofSeconds(5));
+        assertThat(call(client).block(Duration.ofSeconds(5)).status()).isEqualTo(200);
+        assertThat(connections).hasValue(2);
     }
 }
