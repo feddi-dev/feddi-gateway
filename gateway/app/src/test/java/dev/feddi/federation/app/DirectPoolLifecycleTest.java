@@ -20,6 +20,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.spy;
 
 class DirectPoolLifecycleTest {
     private final FeddiGatewayHolder holder = new FeddiGatewayHolder();
@@ -34,6 +36,77 @@ class DirectPoolLifecycleTest {
         config.putAll(overrides);
         return new FeddiGatewayDefinition(Map.of("accounts", new SubgraphDefinition(
             "type Query { hello: String }", new SubgraphSettings(config))), FeddiGatewaySettings.defaults());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void acquisitionRetriesWhenReloadRacesWithRetainingTheOldPools(boolean replaceBeforeRetain) {
+        assertThat(holder.get()).isNull();
+        reload.reload(definition(Map.of())).block();
+        var old = holder.get();
+        reload.reload(definition(Map.of("transport", "reactor"))).block();
+        var replacement = holder.get();
+        var pools = spy(new FeddiGatewayHolder.Pools());
+        var closed = new AtomicInteger();
+        pools.register(closed::incrementAndGet);
+        holder.publish(old, pools);
+        pools.release();
+
+        // Force both interleavings without depending on thread scheduling or sleeps.
+        doAnswer(invocation -> {
+            if (replaceBeforeRetain) {
+                holder.set(replacement);
+                return invocation.callRealMethod();
+            }
+            var retained = invocation.callRealMethod();
+            holder.set(replacement);
+            assertThat(closed).hasValue(0);
+            return retained;
+        }).when(pools).retain();
+
+        assertThat(holder.withGateway(Mono::just).block()).isSameAs(replacement);
+        assertThat(closed).hasValue(1);
+        holder.shutdown();
+    }
+
+    @Test
+    void cancelledCandidateCannotBePublishedAndLateResourcesCloseImmediately() {
+        reload.reload(definition(Map.of())).block();
+        var active = holder.get();
+        var cancelled = new FeddiGatewayHolder.Pools();
+        cancelled.release();
+        var closed = new AtomicInteger();
+        cancelled.register(closed::incrementAndGet);
+        assertThat(closed).hasValue(1);
+        assertThatThrownBy(() -> holder.publish(active, cancelled)).isInstanceOf(IllegalStateException.class);
+        assertThat(holder.get()).isSameAs(active);
+        holder.shutdown();
+    }
+
+    @Test
+    void shutdownStopsNewOperationsAndDrainsTheOutstandingLease() {
+        reload.reload(definition(Map.of())).block();
+        var pools = new FeddiGatewayHolder.Pools();
+        var closed = new AtomicInteger();
+        pools.register(closed::incrementAndGet);
+        holder.publish(holder.get(), pools);
+        pools.release();
+        var pending = holder.withGateway(gateway -> Mono.never()).subscribe();
+        holder.shutdown();
+        assertThat(holder.get()).isNull();
+        assertThat(closed).hasValue(0);
+        pending.dispose();
+        assertThat(closed).hasValue(1);
+    }
+
+    @Test
+    void retiredDirectClientCannotOpenAPoolOnLateSubscription() {
+        var client = (DefaultSubgraphClient) new DefaultSubgraphClientFactory(null).create("accounts",
+            new SubgraphSettings(Map.of("url", "http://localhost/graphql", "transport", "direct")));
+        var probe = client.supportsVariableBatching();
+        client.closePools();
+        assertThatThrownBy(() -> probe.block(Duration.ofSeconds(5)))
+            .isInstanceOf(IllegalStateException.class).hasMessage("Subgraph pools closed");
     }
 
     @ParameterizedTest
@@ -109,6 +182,7 @@ class DirectPoolLifecycleTest {
         assertThat(plain.directMetrics()).isNotNull();
         for (var config : java.util.List.<Map<String, Object>>of(
             Map.of("url", "https://localhost/graphql"), Map.of("url", url, "transport", "reactor"),
+            Map.of("url", url, "connectTimeoutMs", Long.MAX_VALUE),
             Map.of("url", url, "maxResponseBytes", Long.MAX_VALUE), Map.of("url", url, "maxIdleTimeMs", Long.MAX_VALUE))) {
             var client = (DefaultSubgraphClient) factory.create("other", new SubgraphSettings(config));
             assertThat(client.directMetrics()).isNull();
@@ -120,6 +194,8 @@ class DirectPoolLifecycleTest {
         reload.reload(definition(Map.of())).block();
         var active = holder.get();
         for (var invalid : java.util.List.<Map<String, Object>>of(Map.of("maxPendingRequests", 0),
+            Map.of("url", " "), Map.of("maxPendingRequests", "many"),
+            Map.of("transport", "reactor", "pendingTimeoutMs", 100),
             Map.of("pendingTimeoutMs", 0.5), Map.of("maxConnections", -1), Map.of("transport", "typo"),
             Map.of("transport", "reactor", "maxPendingRequests", 3), Map.of("url", "https://localhost/graphql"),
             Map.of("maxResponseBytes", Long.MAX_VALUE))) {
