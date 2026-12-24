@@ -271,10 +271,56 @@ above; benchmark repo pinned to `d55521e` (the baseline's). Profile of `main`: r
   Kept: a small gain and less code.
 - **Merged lookups on top** (`perf/alias-merged-lookups`, 2 runs `054758`): 4,562 / 1,885 / 4,219 (burst CV 3.8%),
   −6.1% / +5.1% / −2.9% against exact copies alone. The same trade as before (`225500`): dropped.
-- **Final comparison** (feddi `506b2e0`, 3 runs each, Fusion latest = HotChocolate 16.7.0): `variables` with Fusion
+- **Final comparison** (feddi `506b2e0`, 3 runs each, Fusion latest = HotChocolate 16.7.3; the subgraphs stay on 16.7.0): `variables` with Fusion
   (`20261102-070727`) 4,720 / 1,716 / 4,334 against Fusion 4,689 / 2,045 / 4,370, so 1.01 / 0.84 / 0.99; `alias`
   (`082550`) **4,822 / 1,811 / 4,334**, so 1.03 / 0.89 / 0.99 of Fusion and +2.2% / +5.5% / 0.0% against
   `variables`. With alias batching feddi is ahead in constant, level in burst and 11% behind in constant-latency.
+
+### Experiments of 2026-11-18
+
+November measurements that no later document repeats. For newer work, see the
+[Fusion 16.8.2 comparison](14-fusion-16-8.md) and, for the subgraph client on plain Netty and connection limits,
+[PR #146](https://github.com/feddi-dev/feddi-gateway/pull/146). It measured clear gains for direct Netty where the November
+prototype (`perf/netty-client`) had shown only noise.
+
+Benchmark `cfc8a84`, `batching: alias`, 4 gateway hardware threads and one k6 core that was 91–98% busy. Values are
+req/s for constant / constant-latency / burst. Single runs are directional.
+
+**Baseline** (`20261118-013940`, feddi release `2026-11-03-0517`, 3 runs): feddi 4,796 / 1,787 / 4,362, Fusion 16.7.6
+5,239 / 2,134 / 4,534, so 0.92 / 0.84 / 0.96 of Fusion.
+
+**Kept** ([PR #123](https://github.com/feddi-dev/feddi-gateway/pull/123)), each against the row above it:
+
+| Change | Runs | Result | Difference |
+|:--|:--|--:|--:|
+| `main` `1a75067` | `20261118-081803` (3) | 4,759 / 1,822 / 4,351 | |
+| 8 event loops, two per core | `20261119-062434` (3) | 4,833 / 2,125 / 4,387 | +1.6% / **+16.6%** / +0.8% |
+| Merged alias lookups | `20261119-085642`, `095816` (3) | 4,980 / 2,137 / 4,443 | **+3.0%** / +0.6% / +1.3% |
+
+The final comparison (`20261119-102929`, `e56a974`, 3 runs) gave feddi 4,969 / 2,132 / 4,476 and Fusion 16.7.6
+5,215 / 2,172 / 4,537: 0.95 / 0.98 / 0.99 of Fusion. Merged lookups had cost constant throughput with 4 loops
+(`225500`, `054758` above). With 8 loops they no longer do.
+
+**Dropped.** Don't repeat these without new evidence:
+
+| Experiment | Branch | Runs | Difference | Why |
+|:--|:--|:--|--:|:--|
+| Stop reading a response once its JSON root ends | `perf/exp-json-end` | `20261118-085856` (3) | −11% / −8% / −7% | The final empty chunk usually arrives with the end of the JSON. Scanning and copying every chunk costs CPU |
+| Oracle GraalVM 25 JIT | option | `20261119-070418` (1) | +0.2% / −1.0% / +0.1% | No better than C2 |
+| 12 event loops, against 8 | option | `20261119-081631` (1) | −0.7% / +1.4% / −0.8% | Noise |
+| 16 event loops, against 8 | option | `20261119-083640` (1) | −1.5% / −2.3% / −0.4% | No gain beyond two per core |
+| Shared work-stealing pool for the work after subgraph responses, 4 threads | `perf/shared-pool` | `20261121-084705` (1) | −9.2% / +1.3% / −7.4% | The wait moves from the loops to the pool and each hop costs CPU |
+| Same pool, 8 threads | `perf/shared-pool` | `20261121-092736` (1) | −6.5% / −9.6% / −2.5% | Same |
+| Same pool, client requests too, 4 threads | `perf/shared-pool` | `20261121-090727` (1) | −12.4% / −8.9% / −9.8% | Same |
+| Event loops that steal work from each other | `perf/exp-stealing-loops` | `20261122-045531` (1) | −2.2% / −0.9% / −1.5% | A waiting response waits for a CPU, not for a loop. The `defer` variant was noise, `wake` was slower |
+| Event loops that yield after 250 µs | `perf/exp-yield-loops` | `20261122-190950` (1) | −1.8% / −7.5% / −0.5% | More, shorter waits with the same total |
+| New client requests as loop tasks, after pending responses | `perf/exp-defer-requests` | `20261122-025013`, `031042` (3) | +0.2% / −0.5% / −0.5% | Responses arrive while the loop is busy, so reordering does not help |
+| Fusion's response headers | `perf/exp-fusion-headers` | `20261122-015243`, `022435` (2) | −0.4% / −1.0% (constant, per run) | No effect on k6 |
+| At most 2 connections per loop on every subgraph | `perf/exp-max-connections` | `20261122-002324` (1) | +2.4% / **−26.5%** / −0.2% | Calls queue for a connection when subgraphs are slow. 3 and 6 per loop were within noise |
+
+**feddi's queries cost the subgraph the same as Fusion's.** Replaying both gateways' captured Reviews request against
+the Reviews subgraph alone (3 × 30 s each, alternating) gave 6,431–6,449 and 6,438–6,447 req/s, with about 0.8 ms of
+subgraph CPU per call for both. Fragments, operation names and `Accept` headers are ruled out as the reason for the gap.
 
 ## Order
 
