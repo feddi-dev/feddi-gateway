@@ -393,3 +393,36 @@ Canary the default against representative traffic. Track successful throughput, 
 queue wait, timeouts and downstream refusals against local objectives. Roll back affected
 subgraphs on a breach. A mixed-workload isolation test and a long soak are still needed
 before making broader reliability claims.
+
+## PR 146 versus Fusion Native AOT, December 24, 2026
+
+[PR 146](https://github.com/feddi-dev/feddi-gateway/pull/146) at `54e9e4f` served **10.5% more requests/s at constant load** and **16.5% more during burst** than Fusion 16.8.2 .NET 11 Native AOT. Throughput was effectively tied with 4 ms of simulated delay per subgraph request. Fusion had substantially lower memory use and better p99.9 under constant and burst load.
+
+### Same-host measurements
+
+Each cell shows feddi / Fusion. Values are arithmetic means of two per-run summaries in opposite orders. Latencies are milliseconds and peak RSS is MiB. Percentages use unrounded values.
+
+| Scenario | Requests/s | feddi difference | p50 | p95 | p99.9 | Peak RSS |
+|---|---:|---:|---:|---:|---:|---:|
+| Constant, 50 users | 7,205 / 6,523 | +10.5% | 5.62 / 6.53 | 15.00 / 14.95 | 32.71 / 30.44 | 1,351 / 70 |
+| Constant, 4 ms delay | 2,427 / 2,418 | +0.4% | 19.90 / 19.91 | 23.74 / 24.09 | 30.55 / 32.12 | 1,303 / 72 |
+| Burst, 50 to 500 users and back | 6,814 / 5,847 | +16.5% | 25.95 / 35.40 | 88.22 / 89.80 | 170.84 / 146.93 | 1,433 / 128 |
+
+At constant load, estimated gateway CPU per request was 0.529 vs 0.582 ms (−9.2%). During burst it was 0.553 vs 0.647 ms (−14.4%). Estimates use the mean utilization of four gateway hardware threads divided by request rate. Constant-load p95 differed by 0.06 ms. The burst p99.9 difference favored Fusion in both runs, though its magnitude varied.
+
+### Run record
+
+| UTC session | Gateway order | Constant req/s | Delayed req/s | Burst req/s |
+|---|---|---:|---:|---:|
+| 20261224-063523 | feddi then Fusion | 7,185 / 6,523 | 2,427 / 2,418 | 6,824 / 5,836 |
+| 20261224-071926 | Fusion then feddi | 7,225 / 6,522 | 2,427 / 2,417 | Build failed before measurement |
+| 20261224-075212 | Fusion then feddi | — | — | 6,803 / 5,858 |
+
+The run table keeps feddi first in each numeric cell. The second session completed both constant scenarios before a Fusion AOT build failed. Only the missing burst pair was retried. All 12 measured runs passed checks with zero HTTP failures and zero dropped iterations. Logs confirmed direct HTTP for all four feddi subgraphs. The runner verified the feddi SHA, Fusion version, native executable and CPU assignments.
+
+### Scope
+
+- One AWS staging c6a.8xlarge, AMD EPYC 7R13. Each gateway ran separately on the same four hardware threads. k6 had four, subgraphs eight, system processes two. Sibling threads stayed together.
+- [ChilliCream benchmark revision 98a624a](https://github.com/ChilliCream/graphql-federation-benchmarks/tree/98a624a1965ea2da0066766b327b58dd6998a534), standard heavy query and .NET 10.0.16 HotChocolate 16.8.0 subgraphs. feddi used JDK 25.0.5 with launcher defaults. Fusion used .NET 11.0.0-rc.3.26522.148 Native AOT. No profiling or custom connection limits.
+- Each constant measurement ran for 120 s after a discarded 120 s warm-up. Each burst ran for 60 s after a discarded 60 s warm-up.
+- [ChilliCream's published methodology](https://chillicream.com/blog/2026-12-07-fusion-16-8) uses dedicated physical machines, temperature control and five measured runs. Our AWS host exposed no temperature readings and the harness used its 90 s cooldown timeout. Two measurements per scenario support a comparison on this host. Small differences and extreme percentiles need caution.

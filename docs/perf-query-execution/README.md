@@ -2,6 +2,11 @@
 
 ## Latest results
 
+[PR 146 versus Fusion 16.8.2 Native AOT](06-progress-log.md#pr-146-versus-fusion-native-aot-december-24-2026)
+measured 10.5% higher constant throughput and 16.5% higher burst throughput for feddi
+in two same-host AWS pairs. Throughput was similar with simulated subgraph latency.
+Fusion used less memory and had lower p99.9 at constant and burst load.
+
 [Default HTTP transport validation](06-progress-log.md#default-http-transport-validation-december-24-2026)
 measured 8.5% higher throughput and 25.3% lower p95 on the heavy query. Its median rose
 26.6% with 50 continuous users and improved in both scheduled-rate pairs. Five-product
