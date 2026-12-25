@@ -9,7 +9,11 @@ import dev.feddi.federation.engine.executor.RawString;
 import dev.feddi.federation.extension.FeddiGatewayRequestContext;
 import dev.feddi.federation.extension.FeddiGatewaySettings;
 import dev.feddi.federation.extension.SubgraphClient;
+import dev.feddi.federation.extension.SubgraphExchangeFilter;
+import dev.feddi.federation.extension.SubgraphRequest.Kind;
+import dev.feddi.federation.extension.SubgraphRequest;
 import dev.feddi.federation.extension.SubgraphRequestHeaderCustomizer;
+import dev.feddi.federation.extension.SubgraphResponse;
 import graphql.Directives;
 import graphql.ExecutionResult;
 import graphql.ExecutionResultImpl;
@@ -17,6 +21,7 @@ import graphql.language.OperationDefinition;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.EventLoop;
+import io.netty.handler.codec.http.DefaultHttpHeaders;
 import io.netty.handler.codec.http.HttpHeaderNames;
 import io.netty.handler.ssl.SslContext;
 import io.netty.util.concurrent.EventExecutor;
@@ -28,7 +33,6 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.support.Netty4HeadersAdapter;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
-import reactor.core.publisher.SynchronousSink;
 import reactor.netty.ByteBufFlux;
 import reactor.netty.http.HttpResources;
 import reactor.netty.http.client.HttpClient;
@@ -43,7 +47,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.BiConsumer;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 
 /**
@@ -85,6 +89,8 @@ public class DefaultSubgraphClient implements SubgraphClient {
     private final @Nullable SslContext sslContext;
     /** The path (and query) of the subgraph URL; the client is configured with its scheme, host and port. */
     private final String path;
+    private final URI uri;
+    private final @Nullable Exchange exchange;
     private final String subgraphName;
     private final @Nullable SubgraphRequestHeaderCustomizer headerCustomizer;
     /** The largest response body read, in bytes. */
@@ -126,19 +132,20 @@ public class DefaultSubgraphClient implements SubgraphClient {
                                   String url, String subgraphName,
                                   @Nullable SubgraphRequestHeaderCustomizer headerCustomizer, long maxResponseBytes,
                                   @Nullable SslContext sslContext) {
-        this(httpClient, loopClients, url, subgraphName, headerCustomizer, maxResponseBytes, sslContext, null);
+        this(httpClient, loopClients, url, subgraphName, headerCustomizer, maxResponseBytes, sslContext, null, List.of());
     }
 
     DefaultSubgraphClient(HttpClient httpClient, @Nullable Function<EventExecutor, HttpClient> loopClients,
                           String url, String subgraphName, @Nullable SubgraphRequestHeaderCustomizer headerCustomizer,
                           long maxResponseBytes, @Nullable SslContext sslContext,
-                          DirectSubgraphTransport.@Nullable Settings direct) {
+                          DirectSubgraphTransport.@Nullable Settings direct, List<SubgraphExchangeFilter> filters) {
         if (maxResponseBytes <= 0) {
             throw new IllegalArgumentException("maxResponseBytes must be positive: " + maxResponseBytes);
         }
         this.maxResponseBytes = maxResponseBytes;
         // Configured once: with an absolute URL, Reactor Netty parses it with a regular expression on every request
-        URI uri = URI.create(url);
+        this.exchange = filters.isEmpty() ? null : compile(filters);
+        this.uri = URI.create(url);
         if (uri.getHost() == null || !("http".equals(uri.getScheme()) || "https".equals(uri.getScheme()))) {
             throw new IllegalArgumentException("Subgraph " + subgraphName + " has no valid http(s) URL: " + url);
         }
@@ -168,6 +175,9 @@ public class DefaultSubgraphClient implements SubgraphClient {
     private HttpClient configure(HttpClient client) {
         SocketAddress address = this.address;
         HttpClient configured = client.remoteAddress(() -> address);
+        if (exchange != null) {
+            configured = configured.disableRetry(true);
+        }
         SslContext sslContext = this.sslContext;
         return !secure ? configured
             : sslContext == null ? configured.secure() : configured.secure(spec -> spec.sslContext(sslContext));
@@ -185,22 +195,73 @@ public class DefaultSubgraphClient implements SubgraphClient {
             : configuredLoopClients.computeIfAbsent(loop, l -> configure(loopClients.apply(l)));
     }
 
-    /** A subgraph's HTTP response: its status and body (empty if it had none). */
-    record HttpResponse(int status, byte[] body) {
-        boolean ok() {
-            return status >= 200 && status < 300;
+    private Mono<SubgraphResponse> post(byte[] body, Kind kind, FeddiGatewayRequestContext context) {
+        if (exchange == null) {
+            return send(body, kind, context, null);
+        }
+        return Mono.defer(() -> {
+            var headers = new DefaultHttpHeaders();
+            applyHeaders(headers, kind, context, null);
+            var request = new SubgraphRequest(subgraphName, uri, kind, context,
+                new FilterHeaders(headers), body);
+            return exchange.send(request, body)
+                .switchIfEmpty(Mono.error(() -> new IllegalStateException("Subgraph filter returned no response")))
+                .map(response -> {
+                    if (response.body().length > maxResponseBytes) {
+                        throw tooLarge();
+                    }
+                    return response;
+                });
+        });
+    }
+
+    @FunctionalInterface
+    private interface Exchange {
+        Mono<SubgraphResponse> send(SubgraphRequest request, byte[] body);
+    }
+
+    /** Build the ordered chain once per client. Only the replay guard belongs to an individual call. */
+    private Exchange compile(List<SubgraphExchangeFilter> filters) {
+        Exchange stage = (request, body) -> send(body, request.kind(), request.context(), request.headers());
+        for (var filter : filters.reversed()) {
+            Exchange downstream = stage;
+            stage = (request, body) -> {
+                var used = new AtomicBoolean();
+                return filter.filter(request, next -> Mono.defer(() -> {
+                    if (!used.compareAndSet(false, true)) {
+                        return Mono.error(new IllegalStateException("Subgraph filter chain already used"));
+                    }
+                    // Header-only filters keep the original bytes private to the transport.
+                    if (next == request) {
+                        return downstream.send(request, body);
+                    }
+                    if (!uri.equals(next.uri()) || !subgraphName.equals(next.subgraphName())
+                        || request.kind() != next.kind() || request.context() != next.context()) {
+                        return Mono.error(new IllegalArgumentException("Only request headers and body may change"));
+                    }
+                    return downstream.send(next, next.body());
+                }));
+            };
+        }
+        return stage;
+    }
+
+    /** Keep the native view so direct calls can transfer multi-value headers without grouping them by name. */
+    private static final class FilterHeaders extends HttpHeaders {
+        private final DefaultHttpHeaders source;
+
+        FilterHeaders(DefaultHttpHeaders source) {
+            super(new Netty4HeadersAdapter(source));
+            this.source = source;
         }
     }
 
-    /**
-     * Posts a JSON body to the subgraph.
-     *
-     * @param batch whether it is a variable batch, which accepts JSON lines
-     * @param handler reads the response (in the operator that receives the body: one operator less per call than a
-     *                flatMap after it)
-     */
-    private <T> Mono<T> post(byte[] body, boolean batch, FeddiGatewayRequestContext context,
-                             BiConsumer<HttpResponse, SynchronousSink<T>> handler) {
+    static HttpHeaders responseHeaders(io.netty.handler.codec.http.HttpHeaders headers) {
+        return new HttpHeaders(new Netty4HeadersAdapter(headers));
+    }
+
+    private Mono<SubgraphResponse> send(byte[] body, Kind kind, FeddiGatewayRequestContext context,
+                                        @Nullable HttpHeaders prepared) {
         if (direct != null) {
             return Mono.defer(() -> {
                 EventLoop loop = ThreadExecutorMap.currentExecutor() instanceof EventLoop current
@@ -209,13 +270,13 @@ public class DefaultSubgraphClient implements SubgraphClient {
                 if (transport == null) {
                     transport = openPool(loop);
                 }
-                return transport.post(body, headers -> applyHeaders(headers, batch, context)).handle(handler);
+                return transport.post(body, headers -> applyHeaders(headers, kind, context, prepared));
             });
         }
         return client().post()
             .uri(path)
             .send((request, out) -> {
-                applyHeaders(request.requestHeaders(), batch, context);
+                applyHeaders(request.requestHeaders(), kind, context, prepared);
                 return out.send(Mono.just(Unpooled.wrappedBuffer(body)));
             })
             .response((response, content) -> {
@@ -227,9 +288,11 @@ public class DefaultSubgraphClient implements SubgraphClient {
                 }
                 ByteBufFlux received = declared >= 0 ? content : ByteBufFlux.fromInbound(limited(content));
                 int status = response.status().code();
+                HttpHeaders headers = prepared == null ? HttpHeaders.EMPTY
+                    : responseHeaders(response.responseHeaders().copy());
                 return received.aggregate().asByteArray()
                     .defaultIfEmpty(EMPTY)
-                    .<T>handle((bytes, sink) -> handler.accept(new HttpResponse(status, bytes), sink));
+                    .map(bytes -> new SubgraphResponse(status, headers, bytes));
             })
             .single();
     }
@@ -251,7 +314,8 @@ public class DefaultSubgraphClient implements SubgraphClient {
             throw new IllegalStateException("Subgraph pools closed");
         }
         return transports.computeIfAbsent(loop, key ->
-            new DirectSubgraphTransport(key, address, authority, path, direct, (int) maxResponseBytes, subgraphName));
+            new DirectSubgraphTransport(key, address, authority, path, direct, (int) maxResponseBytes, subgraphName,
+                exchange != null));
     }
 
     synchronized void closePools() {
@@ -300,23 +364,20 @@ public class DefaultSubgraphClient implements SubgraphClient {
         }
 
         byte[] body = OperationTexts.requestBody(operation, variables != null ? variables : Map.of());
-        return this.<ExecutionResult>post(body, false, context,
-            (response, sink) -> readResult(operation, response, sink))
+        return post(body, Kind.SINGLE, context)
+            .map(response -> readResult(operation, response))
             .doOnError(e -> log.error("[{}] Subgraph call exception: {}", subgraphName, e.getMessage(), e))
             .contextWrite(CACHE_CONTEXT);
     }
 
     /** Reads a subgraph's response to a request: its result, or an error for a failed request. */
-    private void readResult(OperationDefinition operation, HttpResponse response,
-                            SynchronousSink<ExecutionResult> sink) {
+    private ExecutionResult readResult(OperationDefinition operation, SubgraphResponse response) {
         if (response.body().length == 0) {
             if (response.ok()) {
-                sink.next(emptyResult());
-                return;
+                return emptyResult();
             }
             log.error("[{}] Subgraph call failed with empty body: {}", subgraphName, response.status());
-            sink.error(new RuntimeException("Subgraph call failed: " + response.status()));
-            return;
+            throw new RuntimeException("Subgraph call failed: " + response.status());
         }
         Map<String, Object> body;
         try {
@@ -326,29 +387,25 @@ public class DefaultSubgraphClient implements SubgraphClient {
             body = object;
         } catch (IOException e) {
             if (response.ok()) {
-                sink.error(new RuntimeException(
-                    "Subgraph " + subgraphName + " returned invalid JSON: " + e.getMessage(), e));
-                return;
+                throw new RuntimeException(
+                    "Subgraph " + subgraphName + " returned invalid JSON: " + e.getMessage(), e);
             }
             log.error("[{}] Subgraph call failed: {}", subgraphName, response.status());
-            sink.error(new RuntimeException("Subgraph call failed: " + response.status()));
-            return;
+            throw new RuntimeException("Subgraph call failed: " + response.status());
         }
         if (body == null) {
-            sink.error(new RuntimeException(
-                "Subgraph " + subgraphName + " returned no JSON object: " + response.status()));
-            return;
+            throw new RuntimeException(
+                "Subgraph " + subgraphName + " returned no JSON object: " + response.status());
         }
         if (!response.ok()) {
             log.warn("[{}] Subgraph returned HTTP error: {}", subgraphName, response.status());
             log.warn("[{}] Error response body: {}", subgraphName, body);
             String errorMsg = extractErrorMessage(body);
             log.error("[{}] Subgraph call failed: {}", subgraphName, errorMsg);
-            sink.error(new RuntimeException("Subgraph call failed: " + errorMsg));
-            return;
+            throw new RuntimeException("Subgraph call failed: " + errorMsg);
         }
         logErrors(body);
-        sink.next(buildExecutionResult(body));
+        return buildExecutionResult(body);
     }
 
     private void logErrors(Map<String, Object> body) {
@@ -377,21 +434,20 @@ public class DefaultSubgraphClient implements SubgraphClient {
                 OperationTexts.pretty(operation));
         }
 
-        return post(OperationTexts.requestBody(operation, variableSets), true, context,
-            (HttpResponse response, SynchronousSink<List<ExecutionResult>> sink) -> {
+        return post(OperationTexts.requestBody(operation, variableSets), Kind.VARIABLE_BATCH, context)
+            .map(response -> {
                 if (!response.ok()) {
                     log.warn("[{}] Variable batch returned HTTP {}: {}", subgraphName, response.status(),
                         new String(response.body(), StandardCharsets.UTF_8));
-                    sink.error(new RuntimeException("Subgraph variable batch failed: " + response.status()));
-                    return;
+                    throw new RuntimeException("Subgraph variable batch failed: " + response.status());
                 }
                 try {
-                    sink.next(parseBatchResponse(response.body(), variableSets.size(), operation).stream()
+                    return parseBatchResponse(response.body(), variableSets.size(), operation).stream()
                         .map(this::buildExecutionResult)
-                        .toList());
+                        .toList();
                 } catch (IllegalArgumentException e) {
-                    sink.error(new RuntimeException(
-                        "Subgraph " + subgraphName + " returned an invalid variable batch response: " + e.getMessage(), e));
+                    throw new RuntimeException(
+                        "Subgraph " + subgraphName + " returned an invalid variable batch response: " + e.getMessage(), e);
                 }
             })
             .doOnError(e -> log.error("[{}] Variable batch exception: {}", subgraphName, e.getMessage(), e))
@@ -422,23 +478,19 @@ public class DefaultSubgraphClient implements SubgraphClient {
             return Mono.error(e);
         }
         // Not a client request: only the customizer's headers (e.g. internal auth) apply.
-        return post(body, true, FeddiGatewayRequestContext.empty(),
-            (HttpResponse response, SynchronousSink<Boolean> sink) -> {
-                int status = response.status();
-                if (isInconclusiveProbeStatus(status)) {
-                    sink.error(new IllegalStateException("probe returned HTTP " + status));
-                } else if (!response.ok()) {
-                    sink.next(false);
-                } else {
-                    boolean supported;
-                    try {
-                        supported = parseBatchResponse(response.body(), 2).stream().allMatch(r -> r.get("data") != null);
-                    } catch (IllegalArgumentException e) {
-                        supported = false;
-                    }
-                    sink.next(supported);
-                }
-            });
+        return post(body, Kind.PROBE, FeddiGatewayRequestContext.empty()).map(response -> {
+            if (isInconclusiveProbeStatus(response.status())) {
+                throw new IllegalStateException("probe returned HTTP " + response.status());
+            }
+            if (!response.ok()) {
+                return false;
+            }
+            try {
+                return parseBatchResponse(response.body(), 2).stream().allMatch(r -> r.get("data") != null);
+            } catch (IllegalArgumentException e) {
+                return false;
+            }
+        });
     }
 
     private static boolean isInconclusiveProbeStatus(int status) {
@@ -450,10 +502,33 @@ public class DefaultSubgraphClient implements SubgraphClient {
      * gateway request, then lets the optional
      * {@link SubgraphRequestHeaderCustomizer} add or override headers.
      */
-    private void applyHeaders(io.netty.handler.codec.http.HttpHeaders headers, boolean batch,
-                              FeddiGatewayRequestContext context) {
+    private void applyHeaders(io.netty.handler.codec.http.HttpHeaders headers, Kind kind,
+                              FeddiGatewayRequestContext context, @Nullable HttpHeaders prepared) {
+        if (direct != null && prepared instanceof FilterHeaders filtered) {
+            // Direct starts with Host and User-Agent and restores Host and framing after this callback.
+            if (filtered.source.contains(HttpHeaderNames.USER_AGENT)) {
+                headers.remove(HttpHeaderNames.USER_AGENT);
+            }
+            headers.add(filtered.source);
+            headers.remove(HttpHeaderNames.CONNECTION);
+            headers.remove(HttpHeaderNames.TE);
+            headers.remove("keep-alive");
+            headers.remove("proxy-connection");
+            return;
+        }
+        if (prepared != null) {
+            for (var entry : prepared.headerSet()) {
+                String name = entry.getKey();
+                switch (name.toLowerCase(java.util.Locale.ROOT)) {
+                    case "host", "content-length", "transfer-encoding", "connection", "upgrade", "expect",
+                         "trailer", "te", "keep-alive", "proxy-connection" -> { }
+                    default -> headers.set(name, entry.getValue());
+                }
+            }
+            return;
+        }
         headers.set(HttpHeaderNames.CONTENT_TYPE, JSON_TYPE)
-            .set(HttpHeaderNames.ACCEPT, batch ? BATCH_ACCEPT : JSON_TYPE);
+            .set(HttpHeaderNames.ACCEPT, kind != Kind.SINGLE ? BATCH_ACCEPT : JSON_TYPE);
         context.requestHeader("authorization").ifPresent(v -> headers.set(HttpHeaderNames.AUTHORIZATION, v));
         context.requestHeader("user-agent").ifPresent(v -> headers.set(HttpHeaderNames.USER_AGENT, v));
         // W3C Trace Context: the subgraphs' spans join the client's trace

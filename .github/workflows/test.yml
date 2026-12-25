@@ -4,7 +4,7 @@ on:
   push:
     branches: [ main ]
   pull_request:
-    branches: [ main ]
+    branches: [ main, perf/managed-direct-http ]
 
 permissions:
   contents: read
@@ -44,6 +44,10 @@ jobs:
 
       - name: Run tests
         run: ./scripts/run-all-tests.sh
+
+      - name: Exercise outbound Spring integrations together
+        working-directory: gateway
+        run: ./gradlew :app:subgraphIntegrationTest -PsubgraphOAuth2=true -PsubgraphCircuitBreaker=true -PsubgraphTracing=true
 
       - name: Collect test stats
         if: always()

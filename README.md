@@ -289,6 +289,123 @@ The built-in client selects the outbound transport per subgraph. Neither transpo
 - **Response size**: `maxResponseBytes` (see above). The error names the subgraph, the limit and the setting.
 - **Anything else** (a proxy, retries, another HTTP client): register your own `SubgraphClientFactory` bean; it replaces the built-in one.
 
+#### Outgoing request and response filters
+
+Register a `SubgraphExchangeFilter` bean to intercept GraphQL POSTs on either built-in transport.
+Spring runs filters in `@Order` order after the header customizer. Responses pass through them in
+reverse order before GraphQL decoding, including for HTTP errors. For example, this filter
+copies a correlation ID and counts rate-limited calls.
+
+```java
+@Bean
+@Order(10)
+SubgraphExchangeFilter correlationFilter(MeterRegistry registry) {
+    return (request, chain) -> {
+        request.context().requestHeader("X-Correlation-ID")
+            .ifPresent(id -> request.headers().set("X-Correlation-ID", id));
+        return chain.exchange(request).doOnNext(response -> {
+            if (response.status() == 429) {
+                registry.counter("subgraph.rate.limited", "subgraph", request.subgraphName()).increment();
+            }
+        });
+    };
+}
+```
+
+- Filters are shared. Keep request state local, compose async work with Reactor and let the gateway subscribe.
+  Forward at most once per exchange. A second subscription to the same chain fails to prevent mutation replay.
+  A filter can also return a synthetic `SubgraphResponse` or an error. An empty result fails the exchange.
+- Use `request.kind()` to distinguish ordinary calls, variable batches and capability probes. Probes have an
+  empty gateway context. The configured target, context and kind stay fixed. The transport sets Host and framing.
+- `request.body()` returns a fresh copy on each read. Header-only filters can forward the request without
+  copying its payload. Treat response bytes as read-only. Use `withBody(...)` to replace either payload.
+  The gateway enforces
+  `maxResponseBytes` on the wire response and again before decoding. Response headers stay local to the filters.
+- The built-in client skips the chain and header and payload copies when no filters are registered.
+  A custom `SubgraphClientFactory` controls its own filtering.
+
+#### Subgraph tracing
+
+Enable `feddi.gateway.subgraph.observation.enabled=true` as a Spring property, for example with
+`-Dfeddi.gateway.subgraph.observation.enabled=true`. This registers an ordered Micrometer sender
+observation for each exchange on either transport. The default is off. The observation uses
+the incoming Reactor observation as parent and records the subgraph, request kind and HTTP
+status. It ends on completion, failure or cancellation.
+
+To export spans, supply a Micrometer tracing bridge and sender handler. For a Boot-managed
+OpenTelemetry build run `./gradlew :app:feddiGatewayDistZip -PsubgraphTracing=true` in
+`gateway/` and configure the OTLP collector and sampling in Spring Boot. Without a tracing
+handler, observations provide metrics and the gateway retains its existing trace header forwarding.
+
+#### Subgraph circuit breakers
+
+Build with `-PsubgraphCircuitBreaker=true` to include the optional Spring Cloud CircuitBreaker
+and Resilience4j module. Enable it with Spring properties, for example in `application.yml`.
+
+```yaml
+feddi.gateway.subgraph.circuit-breaker.enabled: true
+resilience4j.circuitbreaker.instances.products:
+  sliding-window-size: 100
+  minimum-number-of-calls: 20
+  failure-rate-threshold: 50
+```
+
+Each subgraph name identifies one circuit shared by ordinary calls and variable batches.
+The gateway caches up to 256 breaker wrappers by subgraph name and clears them on a
+Spring Cloud refresh. Spring Cloud manages the underlying circuit state.
+Transport errors and HTTP 5xx count as failures. HTTP responses still reach the gateway decoder.
+HTTP 4xx and GraphQL errors in a successful HTTP response do not trip the breaker.
+Capability probes bypass the circuit. An open circuit rejects calls without sending a POST.
+The gateway disables Spring Cloud's extra bulkhead and time limiter by default. The gateway's
+connection limits, queue and deadlines still apply. To explicitly add a second limit, set
+`spring.cloud.circuitbreaker.bulkhead.resilience4j.enabled=true` or
+`spring.cloud.circuitbreaker.resilience4j.disable-time-limiter=false` and configure its budget.
+
+#### OAuth2 client credentials
+
+The optional `gateway/oauth2` reference implementation uses Spring Security's reactive
+authorized-client manager. Build with `-PsubgraphOAuth2=true`. Supply Spring properties in
+`application.yml` or your deployment's external configuration. For example, for a subgraph named
+`products` use the following settings.
+
+```yaml
+feddi.gateway.subgraph.oauth2:
+  enabled: true
+  clients:
+    products:
+      endpoint: https://products.example.org/graphql
+      token-uri: https://identity.example.org/oauth2/token
+      client-id: ${PRODUCTS_CLIENT_ID}
+      client-secret: ${PRODUCTS_CLIENT_SECRET}
+      scopes: [products.read]
+```
+
+The registration is bound to the configured HTTPS URI, including its path and query. A changed
+destination or failed authorization stops that call. On a match, a service token replaces any
+forwarded user token, including for batches and capability probes. Spring Security stores authorized
+clients in memory per registration and obtains new tokens as needed. Concurrent calls for the same
+registration share the pending authorization. A failed authorization can be retried by the next
+request. Unmapped subgraphs keep the gateway's normal header forwarding. This example does
+not configure incoming login or user token relay.
+
+You can combine all three build flags. With all integrations enabled the default request order is
+observation (−300), OAuth2 (−200), circuit breaker (−100), then unordered filters. Token acquisition
+failures stay outside the subgraph circuit. The default distribution includes neither the OAuth2
+module nor the circuit breaker module.
+
+#### Verifying the integrations
+
+Run these checks in `gateway/` with Java 25 and Docker available.
+
+```bash
+./gradlew :oauth2:check :circuitbreaker:check
+./gradlew :app:subgraphIntegrationTest -PsubgraphOAuth2=true -PsubgraphCircuitBreaker=true -PsubgraphTracing=true
+```
+
+The module tests exercise HTTPS token renewal and circuit recovery. The combined test sends
+GraphQL requests through the gateway and checks the outgoing trace header against the client
+span received by an OpenTelemetry Collector. Its HTTP subgraph has no OAuth2 mapping.
+
 ### Launcher Environment Variables
 
 The distribution launcher script supports these environment variables:

@@ -1,6 +1,7 @@
 package dev.feddi.federation.app;
 
 import dev.feddi.federation.engine.executor.SubgraphTimeoutException;
+import dev.feddi.federation.extension.SubgraphResponse;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.netty.channel.EventLoop;
 import io.netty.handler.codec.http.HttpHeaderNames;
@@ -43,11 +44,11 @@ class DirectSubgraphTransportTest {
     private DirectSubgraphTransport client(int limit) {
         transport = new DirectSubgraphTransport(loop, new InetSocketAddress("127.0.0.1", server.port()),
             "127.0.0.1:" + server.port(), "/graphql?arg=a%20b",
-            new DirectSubgraphTransport.Settings(1, 1000, 3000, 1, 1000, metrics), limit, "test");
+            new DirectSubgraphTransport.Settings(1, 1000, 3000, 1, 1000, metrics), limit, "test", false);
         return transport;
     }
 
-    private Mono<DefaultSubgraphClient.HttpResponse> call(DirectSubgraphTransport client) {
+    private Mono<SubgraphResponse> call(DirectSubgraphTransport client) {
         return client.post(new byte[] {'{', '}'}, headers -> headers.set("X-Client", "test"));
     }
 
