@@ -132,8 +132,8 @@ public class HeaderForwardingIntegrationTest {
     @Autowired
     private ConfigurableTestHeaderCustomizer headerCustomizer;
 
-    private WebClient gatewayClient;
-    private GraphQLSubgraphServer subgraphServer;
+    WebClient gatewayClient;
+    GraphQLSubgraphServer subgraphServer;
 
     private static final String SUBGRAPH_SDL = """
         type Query {

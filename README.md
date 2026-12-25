@@ -383,13 +383,28 @@ feddi.gateway.subgraph.oauth2:
 The registration is bound to the configured HTTPS URI, including its path and query. A changed
 destination or failed authorization stops that call. On a match, a service token replaces any
 forwarded user token, including for batches and capability probes. Spring Security stores authorized
-clients in memory per registration and obtains new tokens as needed. Unmapped subgraphs keep the
-gateway's normal header forwarding. This example does not configure incoming login or user token relay.
+clients in memory per registration and obtains new tokens as needed. Concurrent calls for the same
+registration share the pending authorization. A failed authorization can be retried by the next
+request. Unmapped subgraphs keep the gateway's normal header forwarding. This example does
+not configure incoming login or user token relay.
 
 You can combine all three build flags. With all integrations enabled the default request order is
 observation (−300), OAuth2 (−200), circuit breaker (−100), then unordered filters. Token acquisition
 failures stay outside the subgraph circuit. The default distribution includes neither the OAuth2
 module nor the circuit breaker module.
+
+#### Verifying the integrations
+
+Run these checks in `gateway/` with Java 25 and Docker available.
+
+```bash
+./gradlew :oauth2:check :circuitbreaker:check
+./gradlew :app:subgraphIntegrationTest -PsubgraphOAuth2=true -PsubgraphCircuitBreaker=true -PsubgraphTracing=true
+```
+
+The module tests exercise HTTPS token renewal and circuit recovery. The combined test sends
+GraphQL requests through the gateway and checks the outgoing trace header against the client
+span received by an OpenTelemetry Collector. Its HTTP subgraph has no OAuth2 mapping.
 
 ### Launcher Environment Variables
 

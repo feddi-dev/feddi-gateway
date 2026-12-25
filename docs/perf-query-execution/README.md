@@ -6,6 +6,8 @@
 improved throughput 9.1% and reduced p95 12.0% with integrations enabled. In a separate
 comparison against the optimized default, enabling the integrations still cost 10.6%
 throughput and raised p95 40.4% at 50 continuous users. Keep them opt-in.
+[Follow-up tests](06-progress-log.md#spring-integration-validation) verified collector
+export and circuit recovery and led to a fix for duplicate OAuth2 renewals.
 
 [Outbound Spring integrations](06-progress-log.md#outbound-spring-integrations-december-24-2026)
 showed no consistent regression with the default build in two pairs against PR 146.

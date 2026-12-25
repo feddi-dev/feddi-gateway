@@ -705,3 +705,22 @@ this near-saturated workload. They do not establish latency at equal request rat
   Resilience4j and the OAuth2 filter with an unmapped registration. Spring Cloud's
   extra bulkhead and time limiter were disabled. HTTPS token acquisition, token
   refresh and span export costs remain unmeasured.
+
+### Spring integration validation
+
+Local correctness tests on December 25 exposed six simultaneous token renewals for
+one registration during a burst of 50 requests. Commit `67a98f1` shares the pending
+Spring Security authorization per registration. The HTTPS fixture returns a short-lived
+token inside Spring Security's renewal window. All 50 requests received the same renewed
+token and the server saw two grants total, including the initial one. Separate tests
+cover failure, cancellation and retry.
+
+The breaker test starts 50 concurrent calls, completes all with HTTP 503 and checks
+that 500 subsequent requests never reach the downstream chain. It advances the provider
+to half-open explicitly, verifies that failed calls reopen the circuit, then confirms
+that healthy calls restore traffic. The combined Spring test uses the direct transport
+and checks that the client span received by a real OTLP collector matches the trace
+and span IDs sent to the HTTP subgraph. OAuth2 is unmapped in that test.
+
+These tests exercise correctness. The AWS results above still exclude token grants
+and trace export. No new performance measurement was taken for the renewal fix.

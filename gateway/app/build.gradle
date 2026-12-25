@@ -141,6 +141,7 @@ tasks.register('feddiGatewayDistZip', Zip) {
 
 // Integration test task (runs with @SpringBootTest, same JVM as test runner)
 tasks.register('integrationTest', Test) {
+	exclude '**/SubgraphIntegrationsTest.class'
 	description = 'Runs integration tests with GraphQL-executing subgraph servers'
 	group = 'verification'
 
@@ -151,4 +152,12 @@ tasks.register('integrationTest', Test) {
 
 	// Ensure the app is built before running integration tests
 	dependsOn bootJar
+}
+
+tasks.register('subgraphIntegrationTest', Test) {
+	description = 'Exercises the optional Spring integrations with an OTLP collector'
+	group = 'verification'
+	testClassesDirs = sourceSets.integrationTest.output.classesDirs
+	classpath = sourceSets.integrationTest.runtimeClasspath
+	include '**/SubgraphIntegrationsTest.class'
 }
