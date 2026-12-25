@@ -317,7 +317,9 @@ SubgraphExchangeFilter correlationFilter(MeterRegistry registry) {
   A filter can also return a synthetic `SubgraphResponse` or an error. An empty result fails the exchange.
 - Use `request.kind()` to distinguish ordinary calls, variable batches and capability probes. Probes have an
   empty gateway context. The configured target, context and kind stay fixed. The transport sets Host and framing.
-- Treat body bytes as read-only. Use `withBody(...)` to replace a payload. The gateway enforces
+- `request.body()` returns a fresh copy on each read. Header-only filters can forward the request without
+  copying its payload. Treat response bytes as read-only. Use `withBody(...)` to replace either payload.
+  The gateway enforces
   `maxResponseBytes` on the wire response and again before decoding. Response headers stay local to the filters.
 - The built-in client skips the chain and header and payload copies when no filters are registered.
   A custom `SubgraphClientFactory` controls its own filtering.

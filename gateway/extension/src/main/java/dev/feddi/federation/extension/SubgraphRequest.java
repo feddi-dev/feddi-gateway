@@ -6,7 +6,7 @@ import java.net.URI;
 import java.util.Objects;
 
 /**
- * A GraphQL POST. Headers and payload are private to this subscription. Set headers before
+ * A GraphQL POST. Headers are private to this subscription. Set headers before
  * passing the request on. The transport controls routing and HTTP framing.
  *
  * @param subgraphName configured name
@@ -26,6 +26,16 @@ public record SubgraphRequest(String subgraphName, URI uri, Kind kind, FeddiGate
         Objects.requireNonNull(context);
         Objects.requireNonNull(headers);
         Objects.requireNonNull(body);
+    }
+
+    /**
+     * Read payload bytes without exposing the serialized operation shared between subscriptions.
+     *
+     * @return a fresh copy on each access. Use {@link #withBody} to change the outgoing body.
+     */
+    @Override
+    public byte[] body() {
+        return body.clone();
     }
 
     /** Distinguishes ordinary GraphQL requests from variable arrays and startup probes. */

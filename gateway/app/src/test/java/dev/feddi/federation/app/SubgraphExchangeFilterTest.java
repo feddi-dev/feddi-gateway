@@ -40,6 +40,7 @@ class SubgraphExchangeFilterTest {
     private static final OperationDefinition QUERY = Parser.parse("{ hello }")
         .getDefinitionsOfType(OperationDefinition.class).getFirst();
     private static final String RESULT = "{\"data\":{\"hello\":\"world\"}}";
+    private final List<io.netty.handler.codec.http.HttpHeaders> wireHeaders = new CopyOnWriteArrayList<>();
     private final List<String> calls = new CopyOnWriteArrayList<>();
     private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
     private DisposableServer server;
@@ -53,6 +54,7 @@ class SubgraphExchangeFilterTest {
         server = HttpServer.create().host("127.0.0.1").port(0).handle((request, response) ->
             request.receive().aggregate().asString().flatMap(body -> {
                 var headers = request.requestHeaders();
+                wireHeaders.add(headers.copy());
                 calls.add(headers.get("host") + " " + headers.get("authorization") + " " + body);
                 return response.status(503).addHeader("X-Test", "one").addHeader("X-Test", "two")
                     .sendString(Mono.just(RESULT)).then();
@@ -90,7 +92,8 @@ class SubgraphExchangeFilterTest {
             assertThat(request.headers().getFirst("authorization")).isEqualTo("Bearer customized");
             assertThat(request.toString()).doesNotContain("customized", "hello");
             assertThat(new String(request.body(), UTF_8)).contains("hello");
-            request.body()[0] = 0; // even a misbehaving filter cannot corrupt a cached operation
+            request.body()[0] = 0;
+            assertThat(request.body()[0]).isEqualTo((byte) '{');
             request.headers().remove("authorization");
             request.headers().set("Host", "other.example");
             request.headers().setContentLength(1);
@@ -110,6 +113,53 @@ class SubgraphExchangeFilterTest {
         }
         String prefix = "127.0.0.1:" + server.port() + " null ";
         assertThat(calls).containsExactly(prefix + "first", prefix + "second");
+    }
+
+    @Test
+    void headerOnlyForwardingKeepsPayloadPrivateAndHeadersUsableAfterRelease() {
+        var received = new CopyOnWriteArrayList<HttpHeaders>();
+        var result = execute((request, chain) -> {
+            request.body()[0] = 0;
+            return chain.exchange(request).map(response -> {
+                received.add(response.headers());
+                return new SubgraphResponse(200, response.headers(), response.body());
+            });
+        });
+        result.block();
+        result.block();
+        assertThat(calls).hasSize(2).allSatisfy(body -> assertThat(body).contains("customized {"));
+        received.getFirst().remove("X-Test");
+        assertThat(received.getLast().get("X-Test")).containsExactly("one", "two");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void originalAndReplacementHeadersKeepApplicationValuesAndRejectFraming(boolean replace) {
+        var result = execute((r, chain) -> {
+            var request = replace
+                ? new SubgraphRequest(r.subgraphName(), r.uri(), r.kind(), r.context(), new HttpHeaders(), r.body())
+                : r;
+            var headers = request.headers();
+            headers.set("User-Agent", "gateway-test");
+            headers.add("X-Multi", "first");
+            headers.add("X-Multi", "second");
+            headers.set("Host", "other.example");
+            headers.set("Connection", "close");
+            headers.set("TE", "trailers");
+            headers.set("Upgrade", "websocket");
+            headers.set("Transfer-Encoding", "chunked");
+            headers.set("Keep-Alive", "timeout=1");
+            headers.set("Proxy-Connection", "close");
+            return chain.exchange(request).map(response -> new SubgraphResponse(200, response.headers(), response.body()));
+        });
+        result.block();
+        var headers = wireHeaders.getFirst();
+        assertThat(headers.getAll("User-Agent")).containsExactly("gateway-test");
+        assertThat(headers.getAll("X-Multi")).containsExactly("first", "second");
+        assertThat(headers.getAll("Host")).containsExactly("127.0.0.1:" + server.port());
+        assertThat(headers.get("Connection")).isNotEqualTo("close");
+        assertThat(headers.names()).noneMatch(name -> List.of("te", "upgrade", "transfer-encoding", "keep-alive",
+            "proxy-connection").contains(name.toLowerCase(java.util.Locale.ROOT)));
     }
 
     @Test

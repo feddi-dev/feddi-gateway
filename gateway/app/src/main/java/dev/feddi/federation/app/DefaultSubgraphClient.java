@@ -92,7 +92,7 @@ public class DefaultSubgraphClient implements SubgraphClient {
     /** The path (and query) of the subgraph URL; the client is configured with its scheme, host and port. */
     private final String path;
     private final URI uri;
-    private final List<SubgraphExchangeFilter> filters;
+    private final @Nullable Exchange exchange;
     private final String subgraphName;
     private final @Nullable SubgraphRequestHeaderCustomizer headerCustomizer;
     /** The largest response body read, in bytes. */
@@ -146,7 +146,7 @@ public class DefaultSubgraphClient implements SubgraphClient {
         }
         this.maxResponseBytes = maxResponseBytes;
         // Configured once: with an absolute URL, Reactor Netty parses it with a regular expression on every request
-        this.filters = filters;
+        this.exchange = filters.isEmpty() ? null : compile(filters);
         this.uri = URI.create(url);
         if (uri.getHost() == null || !("http".equals(uri.getScheme()) || "https".equals(uri.getScheme()))) {
             throw new IllegalArgumentException("Subgraph " + subgraphName + " has no valid http(s) URL: " + url);
@@ -177,7 +177,7 @@ public class DefaultSubgraphClient implements SubgraphClient {
     private HttpClient configure(HttpClient client) {
         SocketAddress address = this.address;
         HttpClient configured = client.remoteAddress(() -> address);
-        if (!filters.isEmpty()) {
+        if (exchange != null) {
             configured = configured.disableRetry(true);
         }
         SslContext sslContext = this.sslContext;
@@ -199,16 +199,15 @@ public class DefaultSubgraphClient implements SubgraphClient {
 
     private <T> Mono<T> post(byte[] body, Kind kind, FeddiGatewayRequestContext context,
                              BiConsumer<SubgraphResponse, SynchronousSink<T>> handler) {
-        if (filters.isEmpty()) {
+        if (exchange == null) {
             return send(body, kind, context, null, handler);
         }
         return Mono.defer(() -> {
             var headers = new DefaultHttpHeaders();
             applyHeaders(headers, kind, context, null);
-            // Serialized operations can be cached. Never expose shared bytes to a filter.
             var request = new SubgraphRequest(subgraphName, uri, kind, context,
-                new HttpHeaders(new Netty4HeadersAdapter(headers)), body.clone());
-            return filter(0, request)
+                new FilterHeaders(headers), body);
+            return exchange.send(request, body)
                 .switchIfEmpty(Mono.error(() -> new IllegalStateException("Subgraph filter returned no response")))
                 .handle((response, sink) -> {
                     if (response.body().length > maxResponseBytes) {
@@ -220,27 +219,50 @@ public class DefaultSubgraphClient implements SubgraphClient {
         });
     }
 
-    private Mono<SubgraphResponse> filter(int index, SubgraphRequest request) {
-        if (index == filters.size()) {
-            return send(request.body(), request.kind(), request.context(), request.headers(),
-                (response, sink) -> sink.next(response));
-        }
-        var used = new AtomicBoolean();
-        return filters.get(index).filter(request, next -> Mono.defer(() -> {
-            // Guard subscriptions too: retrying a publisher could replay a mutation.
-            if (!used.compareAndSet(false, true)) {
-                return Mono.error(new IllegalStateException("Subgraph filter chain already used"));
-            }
-            if (!uri.equals(next.uri()) || !subgraphName.equals(next.subgraphName())
-                || request.kind() != next.kind() || request.context() != next.context()) {
-                return Mono.error(new IllegalArgumentException("Only request headers and body may change"));
-            }
-            return filter(index + 1, next);
-        }));
+    @FunctionalInterface
+    private interface Exchange {
+        Mono<SubgraphResponse> send(SubgraphRequest request, byte[] body);
     }
 
-    static HttpHeaders responseHeaders(io.netty.handler.codec.http.HttpHeaders headers, boolean capture) {
-        return capture ? new HttpHeaders(new Netty4HeadersAdapter(headers.copy())) : HttpHeaders.EMPTY;
+    /** Build the ordered chain once per client. Only the replay guard belongs to an individual call. */
+    private Exchange compile(List<SubgraphExchangeFilter> filters) {
+        Exchange stage = (request, body) -> send(body, request.kind(), request.context(), request.headers(),
+            (response, sink) -> sink.next(response));
+        for (var filter : filters.reversed()) {
+            Exchange downstream = stage;
+            stage = (request, body) -> {
+                var used = new AtomicBoolean();
+                return filter.filter(request, next -> Mono.defer(() -> {
+                    if (!used.compareAndSet(false, true)) {
+                        return Mono.error(new IllegalStateException("Subgraph filter chain already used"));
+                    }
+                    // Header-only filters keep the original bytes private to the transport.
+                    if (next == request) {
+                        return downstream.send(request, body);
+                    }
+                    if (!uri.equals(next.uri()) || !subgraphName.equals(next.subgraphName())
+                        || request.kind() != next.kind() || request.context() != next.context()) {
+                        return Mono.error(new IllegalArgumentException("Only request headers and body may change"));
+                    }
+                    return downstream.send(next, next.body());
+                }));
+            };
+        }
+        return stage;
+    }
+
+    /** Keep the native view so direct calls can transfer multi-value headers without grouping them by name. */
+    private static final class FilterHeaders extends HttpHeaders {
+        private final DefaultHttpHeaders source;
+
+        FilterHeaders(DefaultHttpHeaders source) {
+            super(new Netty4HeadersAdapter(source));
+            this.source = source;
+        }
+    }
+
+    static HttpHeaders responseHeaders(io.netty.handler.codec.http.HttpHeaders headers) {
+        return new HttpHeaders(new Netty4HeadersAdapter(headers));
     }
 
     private <T> Mono<T> send(byte[] body, Kind kind, FeddiGatewayRequestContext context,
@@ -271,7 +293,8 @@ public class DefaultSubgraphClient implements SubgraphClient {
                 }
                 ByteBufFlux received = declared >= 0 ? content : ByteBufFlux.fromInbound(limited(content));
                 int status = response.status().code();
-                HttpHeaders headers = responseHeaders(response.responseHeaders(), prepared != null);
+                HttpHeaders headers = prepared == null ? HttpHeaders.EMPTY
+                    : responseHeaders(response.responseHeaders().copy());
                 return received.aggregate().asByteArray()
                     .defaultIfEmpty(EMPTY)
                     .<T>handle((bytes, sink) -> handler.accept(new SubgraphResponse(status, headers, bytes), sink));
@@ -297,7 +320,7 @@ public class DefaultSubgraphClient implements SubgraphClient {
         }
         return transports.computeIfAbsent(loop, key ->
             new DirectSubgraphTransport(key, address, authority, path, direct, (int) maxResponseBytes, subgraphName,
-                !filters.isEmpty()));
+                exchange != null));
     }
 
     synchronized void closePools() {
@@ -498,6 +521,18 @@ public class DefaultSubgraphClient implements SubgraphClient {
      */
     private void applyHeaders(io.netty.handler.codec.http.HttpHeaders headers, Kind kind,
                               FeddiGatewayRequestContext context, @Nullable HttpHeaders prepared) {
+        if (direct != null && prepared instanceof FilterHeaders filtered) {
+            // Direct starts with Host and User-Agent and restores Host and framing after this callback.
+            if (filtered.source.contains(HttpHeaderNames.USER_AGENT)) {
+                headers.remove(HttpHeaderNames.USER_AGENT);
+            }
+            headers.add(filtered.source);
+            headers.remove(HttpHeaderNames.CONNECTION);
+            headers.remove(HttpHeaderNames.TE);
+            headers.remove("keep-alive");
+            headers.remove("proxy-connection");
+            return;
+        }
         if (prepared != null) {
             for (var entry : prepared.headerSet()) {
                 String name = entry.getKey();

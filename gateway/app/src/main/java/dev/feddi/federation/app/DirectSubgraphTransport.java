@@ -362,8 +362,10 @@ final class DirectSubgraphTransport {
                     metrics.unavailable.increment();
                 }
                 call.release(call.written && call.keepAlive && HttpUtil.isKeepAlive(response));
-                call.sink.success(new SubgraphResponse(response.status().code(),
-                    DefaultSubgraphClient.responseHeaders(response.headers(), captureHeaders), bytes));
+                // Only the content is reference counted. The aggregate's headers belong to this response.
+                var headers = captureHeaders ? DefaultSubgraphClient.responseHeaders(response.headers())
+                    : org.springframework.http.HttpHeaders.EMPTY;
+                call.sink.success(new SubgraphResponse(response.status().code(), headers, bytes));
             }
         }
 
