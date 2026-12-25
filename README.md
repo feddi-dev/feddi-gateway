@@ -351,6 +351,8 @@ resilience4j.circuitbreaker.instances.products:
 ```
 
 Each subgraph name identifies one circuit shared by ordinary calls and variable batches.
+The gateway caches up to 256 breaker wrappers by subgraph name and clears them on a
+Spring Cloud refresh. Spring Cloud manages the underlying circuit state.
 Transport errors and HTTP 5xx count as failures. HTTP responses still reach the gateway decoder.
 HTTP 4xx and GraphQL errors in a successful HTTP response do not trip the breaker.
 Capability probes bypass the circuit. An open circuit rejects calls without sending a POST.

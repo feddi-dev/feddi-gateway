@@ -9,9 +9,13 @@ import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentMatchers;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.cloud.client.circuitbreaker.ReactiveCircuitBreaker;
+import org.springframework.cloud.client.circuitbreaker.ReactiveCircuitBreakerFactory;
+import org.springframework.cloud.context.scope.refresh.RefreshScopeRefreshedEvent;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpHeaders;
 import reactor.core.Disposable;
@@ -24,6 +28,11 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 class SubgraphCircuitBreakerTest {
     @Configuration(proxyBeanMethods = false)
@@ -44,6 +53,27 @@ class SubgraphCircuitBreakerTest {
     @Test
     void offByDefault() {
         runner.run(ctx -> assertThat(ctx).doesNotHaveBean(SubgraphExchangeFilter.class));
+    }
+
+    @Test
+    void reusesTheWrapperUntilSpringCloudRefreshes() {
+        var factory = mock(ReactiveCircuitBreakerFactory.class);
+        var breaker = mock(ReactiveCircuitBreaker.class);
+        var ok = new SubgraphResponse(200, HttpHeaders.EMPTY, new byte[0]);
+        when(factory.create("reviews")).thenReturn(breaker);
+        when(breaker.run(ArgumentMatchers.<Mono<SubgraphResponse>>any(), any())).thenReturn(Mono.just(ok));
+        new ApplicationContextRunner().withBean(ReactiveCircuitBreakerFactory.class, () -> factory)
+            .withUserConfiguration(SubgraphCircuitBreakerAutoConfiguration.class)
+            .withPropertyValues("feddi.gateway.subgraph.circuit-breaker.enabled=true").run(ctx -> {
+                var filter = ctx.getBean(SubgraphExchangeFilter.class);
+                for (var kind : Kind.values()) {
+                    assertThat(filter.filter(request("reviews", kind), r -> Mono.just(ok)).block()).isSameAs(ok);
+                }
+                verify(factory).create("reviews");
+                ctx.publishEvent(new RefreshScopeRefreshedEvent());
+                assertThat(filter.filter(request("reviews", Kind.SINGLE), r -> Mono.just(ok)).block()).isSameAs(ok);
+                verify(factory, times(2)).create("reviews");
+            });
     }
 
     @Test
