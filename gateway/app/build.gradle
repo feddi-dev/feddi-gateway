@@ -58,6 +58,10 @@ dependencies {
 		runtimeOnly project(':circuitbreaker')
 	}
 
+	if (providers.gradleProperty('subgraphOAuth2').map { it.toBoolean() }.getOrElse(false)) {
+		runtimeOnly project(':oauth2')
+	}
+
 	// YAML parsing for config files
 	implementation libs.jackson.dataformat.yaml
 

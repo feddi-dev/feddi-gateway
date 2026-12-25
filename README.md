@@ -356,6 +356,36 @@ Capability probes bypass the circuit. An open circuit rejects calls without send
 The example disables the separate Spring Cloud time limiter so the gateway controls deadlines.
 Configure a separate limit only if it fits your gateway timeout budget.
 
+#### OAuth2 client credentials
+
+The optional `gateway/oauth2` reference implementation uses Spring Security's reactive
+authorized-client manager. Build with `-PsubgraphOAuth2=true`. Supply Spring properties in
+`application.yml` or your deployment's external configuration. For example, for a subgraph named
+`products` use the following settings.
+
+```yaml
+feddi.gateway.subgraph.oauth2:
+  enabled: true
+  clients:
+    products:
+      endpoint: https://products.example.org/graphql
+      token-uri: https://identity.example.org/oauth2/token
+      client-id: ${PRODUCTS_CLIENT_ID}
+      client-secret: ${PRODUCTS_CLIENT_SECRET}
+      scopes: [products.read]
+```
+
+The registration is bound to the configured HTTPS URI, including its path and query. A changed
+destination or failed authorization stops that call. On a match, a service token replaces any
+forwarded user token, including for batches and capability probes. Spring Security stores authorized
+clients in memory per registration and obtains new tokens as needed. Unmapped subgraphs keep the
+gateway's normal header forwarding. This example does not configure incoming login or user token relay.
+
+You can combine all three build flags. With all integrations enabled the default request order is
+observation (−300), OAuth2 (−200), circuit breaker (−100), then unordered filters. Token acquisition
+failures stay outside the subgraph circuit. The default distribution includes neither the OAuth2
+module nor the circuit breaker module.
+
 ### Launcher Environment Variables
 
 The distribution launcher script supports these environment variables:

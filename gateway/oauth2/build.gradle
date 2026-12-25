@@ -1,0 +1,11 @@
+dependencies {
+    implementation platform("org.springframework.boot:spring-boot-dependencies:${libs.versions.spring.boot.get()}")
+    implementation project(':extension')
+    implementation libs.spring.boot.autoconfigure
+    implementation 'org.springframework.security:spring-security-oauth2-client'
+    implementation libs.spring.webflux
+    testImplementation libs.reactor.netty.http
+
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testRuntimeOnly libs.junit.platform.launcher
+}
