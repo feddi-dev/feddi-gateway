@@ -1,6 +1,7 @@
 package dev.feddi.federation.app;
 
 import dev.feddi.federation.extension.FeddiGatewayRequestContext;
+import dev.feddi.federation.extension.SubgraphExchangeFilter;
 import dev.feddi.federation.extension.SubgraphRequestHeaderCustomizer;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -14,6 +15,7 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.reactivestreams.Publisher;
+import org.springframework.core.annotation.Order;
 import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.core.io.buffer.DataBufferUtils;
 import org.springframework.http.server.reactive.ServerHttpResponseDecorator;
@@ -48,6 +50,29 @@ public class HeaderForwardingIntegrationTest {
 
     @TestConfiguration
     static class TestConfig {
+        @Bean
+        @Order(2)
+        SubgraphExchangeFilter innerFilter() {
+            return rewrite("outer", "inner", "world", "inner");
+        }
+
+        @Bean
+        @Order(1)
+        SubgraphExchangeFilter outerFilter() {
+            return rewrite("start", "outer", "inner", "done");
+        }
+
+        private SubgraphExchangeFilter rewrite(String expected, String next, String from, String to) {
+            return (request, chain) -> {
+                if (!expected.equals(request.headers().getFirst("X-Order"))) {
+                    return chain.exchange(request);
+                }
+                request.headers().set("X-Order", next);
+                return chain.exchange(request).map(response -> response.withBody(
+                    new String(response.body(), StandardCharsets.UTF_8).replace(from, to).getBytes(StandardCharsets.UTF_8)));
+            };
+        }
+
         @Bean
         WebFilter responseFilter() {
             return (exchange, chain) -> {
@@ -149,6 +174,17 @@ public class HeaderForwardingIntegrationTest {
         // Test execution order isn't guaranteed, so without this a customizer behavior
         // set by one test could still be active when an unrelated test runs next.
         headerCustomizer.setBehavior((headers, context) -> { });
+    }
+
+    @Test
+    void orderedFiltersWrapTheExchangeAfterHeaderCustomization() {
+        headerCustomizer.setBehavior((headers, context) -> headers.set("X-Order", "start"));
+        subgraphServer.resetStubs();
+        subgraphServer.stubFor("{ hello }", Map.of(), Map.of("data", Map.of("hello", "world")), null, null);
+        var response = gatewayClient.post().uri("/graphql").contentType(MediaType.APPLICATION_JSON)
+            .bodyValue(Map.of("query", "{ hello }")).retrieve().bodyToMono(Map.class).block();
+        assertEquals("inner", subgraphServer.getRecordedRequests().getFirst().headers().get("x-order"));
+        assertEquals(Map.of("data", Map.of("hello", "done")), response);
     }
 
     @Test

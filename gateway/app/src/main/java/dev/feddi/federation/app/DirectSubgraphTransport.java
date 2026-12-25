@@ -1,6 +1,7 @@
 package dev.feddi.federation.app;
 
 import dev.feddi.federation.engine.executor.SubgraphTimeoutException;
+import dev.feddi.federation.extension.SubgraphResponse;
 import io.netty.bootstrap.Bootstrap;
 import io.netty.buffer.ByteBufUtil;
 import io.netty.buffer.Unpooled;
@@ -60,11 +61,13 @@ final class DirectSubgraphTransport {
     private final EventLoop loop;
     private final String subgraph;
     private final int limit;
+    private final boolean captureHeaders;
     private final String authority;
     private final String path;
 
     DirectSubgraphTransport(EventLoop loop, SocketAddress address, String authority, String path,
-                             Settings settings, int limit, String subgraph) {
+                             Settings settings, int limit, String subgraph, boolean captureHeaders) {
+        this.captureHeaders = captureHeaders;
         this.subgraph = subgraph;
         this.limit = limit;
         this.settings = settings;
@@ -90,7 +93,7 @@ final class DirectSubgraphTransport {
         });
     }
 
-    Mono<DefaultSubgraphClient.HttpResponse> post(byte[] body, Consumer<HttpHeaders> headers) {
+    Mono<SubgraphResponse> post(byte[] body, Consumer<HttpHeaders> headers) {
         return Mono.create(sink -> {
             var call = new Call(sink, body, headers);
             sink.onCancel(() -> {
@@ -247,7 +250,7 @@ final class DirectSubgraphTransport {
     }
 
     private final class Call {
-        private final MonoSink<DefaultSubgraphClient.HttpResponse> sink;
+        private final MonoSink<SubgraphResponse> sink;
         private final byte[] body;
         private final Consumer<HttpHeaders> headers;
         private @Nullable Channel channel;
@@ -259,7 +262,7 @@ final class DirectSubgraphTransport {
         private final long submitted = System.nanoTime();
         private long start;
 
-        Call(MonoSink<DefaultSubgraphClient.HttpResponse> sink, byte[] body, Consumer<HttpHeaders> headers) {
+        Call(MonoSink<SubgraphResponse> sink, byte[] body, Consumer<HttpHeaders> headers) {
             this.sink = sink;
             this.body = body;
             this.headers = headers;
@@ -359,7 +362,8 @@ final class DirectSubgraphTransport {
                     metrics.unavailable.increment();
                 }
                 call.release(call.written && call.keepAlive && HttpUtil.isKeepAlive(response));
-                call.sink.success(new DefaultSubgraphClient.HttpResponse(response.status().code(), bytes));
+                call.sink.success(new SubgraphResponse(response.status().code(),
+                    DefaultSubgraphClient.responseHeaders(response.headers(), captureHeaders), bytes));
             }
         }
 

@@ -289,6 +289,39 @@ The built-in client selects the outbound transport per subgraph. Neither transpo
 - **Response size**: `maxResponseBytes` (see above). The error names the subgraph, the limit and the setting.
 - **Anything else** (a proxy, retries, another HTTP client): register your own `SubgraphClientFactory` bean; it replaces the built-in one.
 
+#### Outgoing request and response filters
+
+Register a `SubgraphExchangeFilter` bean to intercept GraphQL POSTs on either built-in transport.
+Spring runs filters in `@Order` order after the header customizer. Responses pass through them in
+reverse order before GraphQL decoding, including for HTTP errors. For example, this filter
+copies a correlation ID and counts rate-limited calls.
+
+```java
+@Bean
+@Order(10)
+SubgraphExchangeFilter correlationFilter(MeterRegistry registry) {
+    return (request, chain) -> {
+        request.context().requestHeader("X-Correlation-ID")
+            .ifPresent(id -> request.headers().set("X-Correlation-ID", id));
+        return chain.exchange(request).doOnNext(response -> {
+            if (response.status() == 429) {
+                registry.counter("subgraph.rate.limited", "subgraph", request.subgraphName()).increment();
+            }
+        });
+    };
+}
+```
+
+- Filters are shared. Keep request state local, compose async work with Reactor and let the gateway subscribe.
+  Forward at most once per exchange. A second subscription to the same chain fails to prevent mutation replay.
+  A filter can also return a synthetic `SubgraphResponse` or an error. An empty result fails the exchange.
+- Use `request.kind()` to distinguish ordinary calls, variable batches and capability probes. Probes have an
+  empty gateway context. The configured target, context and kind stay fixed. The transport sets Host and framing.
+- Treat body bytes as read-only. Use `withBody(...)` to replace a payload. The gateway enforces
+  `maxResponseBytes` on the wire response and again before decoding. Response headers stay local to the filters.
+- The built-in client skips the chain and header and payload copies when no filters are registered.
+  A custom `SubgraphClientFactory` controls its own filtering.
+
 ### Launcher Environment Variables
 
 The distribution launcher script supports these environment variables:

@@ -571,3 +571,14 @@ The run table keeps feddi first in each numeric cell. The second session complet
 - [ChilliCream benchmark revision 98a624a](https://github.com/ChilliCream/graphql-federation-benchmarks/tree/98a624a1965ea2da0066766b327b58dd6998a534), standard heavy query and .NET 10.0.16 HotChocolate 16.8.0 subgraphs. feddi used JDK 25.0.5 with launcher defaults. Fusion used .NET 11.0.0-rc.3.26522.148 Native AOT. No profiling or custom connection limits.
 - Each constant measurement ran for 120 s after a discarded 120 s warm-up. Each burst ran for 60 s after a discarded 60 s warm-up.
 - [ChilliCream's published methodology](https://chillicream.com/blog/2026-12-07-fusion-16-8) uses dedicated physical machines, temperature control and five measured runs. Our AWS host exposed no temperature readings and the harness used its 90 s cooldown timeout. Two measurements per scenario support a comparison on this host. Small differences and extreme percentiles need caution.
+
+## Outbound filters (December 24, 2026)
+
+The follow-up branch starts at PR 146 commit `1737c00`. It adds optional ordered Spring filters to both
+outbound transports. With filters enabled, each subscription gets its own request bytes and headers,
+and filters can inspect buffered responses before decoding. With no beans, the client skips the chain
+and those copies. The effect on throughput, CPU and latency remains unmeasured.
+
+Plan one AWS comparison after the optional integrations are ready. Compare the base and final builds
+with integrations disabled first, then measure enabled filters separately. Use the same host and workloads,
+repeat close results and use the individual feature commits to isolate any regression.

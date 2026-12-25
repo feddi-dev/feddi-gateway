@@ -1,8 +1,9 @@
 package dev.feddi.federation.app;
 
-import dev.feddi.federation.extension.SubgraphClient;
 import dev.feddi.federation.extension.FeddiGatewaySettings;
+import dev.feddi.federation.extension.SubgraphClient;
 import dev.feddi.federation.extension.SubgraphClientFactory;
+import dev.feddi.federation.extension.SubgraphExchangeFilter;
 import dev.feddi.federation.extension.SubgraphRequestHeaderCustomizer;
 import dev.feddi.federation.extension.SubgraphSettings;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -24,6 +25,7 @@ import reactor.netty.resources.ConnectionProvider;
 import javax.net.ssl.SSLException;
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -40,6 +42,7 @@ public class DefaultSubgraphClientFactory implements SubgraphClientFactory {
     /** The subgraph config key naming a Spring Boot SSL bundle for the subgraph's TLS connections. */
     static final String SSL_BUNDLE = "sslBundle";
 
+    private final List<SubgraphExchangeFilter> filters;
     private final MeterRegistry registry;
     private final Map<String, DirectTransportMetrics> metrics = new ConcurrentHashMap<>();
     private final @Nullable SubgraphRequestHeaderCustomizer headerCustomizer;
@@ -75,6 +78,13 @@ public class DefaultSubgraphClientFactory implements SubgraphClientFactory {
 
     DefaultSubgraphClientFactory(@Nullable SubgraphRequestHeaderCustomizer headerCustomizer,
                                  @Nullable SslBundles sslBundles, MeterRegistry registry) {
+        this(headerCustomizer, sslBundles, registry, List.of());
+    }
+
+    DefaultSubgraphClientFactory(@Nullable SubgraphRequestHeaderCustomizer headerCustomizer,
+                                 @Nullable SslBundles sslBundles, MeterRegistry registry,
+                                 List<SubgraphExchangeFilter> filters) {
+        this.filters = List.copyOf(filters);
         this.registry = registry;
         this.headerCustomizer = headerCustomizer;
         this.sslBundles = sslBundles;
@@ -109,7 +119,7 @@ public class DefaultSubgraphClientFactory implements SubgraphClientFactory {
                 positiveInt(config, "pendingTimeoutMs", 1000),
                 metrics.computeIfAbsent(subgraphName, name -> new DirectTransportMetrics(registry, name)));
             return new DefaultSubgraphClient(HttpClient.create(), null, url, subgraphName, headerCustomizer,
-                maxResponseBytes, sslContext(subgraphName, config.get(SSL_BUNDLE)), direct);
+                maxResponseBytes, sslContext(subgraphName, config.get(SSL_BUNDLE)), direct, filters);
         }
         if (!"reactor".equals(transport)
             || config.containsKey("maxPendingRequests") || config.containsKey("pendingTimeoutMs")) {
@@ -122,7 +132,7 @@ public class DefaultSubgraphClientFactory implements SubgraphClientFactory {
         return new DefaultSubgraphClient(httpClient,
             loop -> byLoop.computeIfAbsent(loop, l -> client(pool))
                 .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, connectTimeout),
-            url, subgraphName, headerCustomizer, maxResponseBytes, sslContext(subgraphName, config.get(SSL_BUNDLE)));
+            url, subgraphName, headerCustomizer, maxResponseBytes, sslContext(subgraphName, config.get(SSL_BUNDLE)), null, filters);
     }
 
     private static int positiveInt(Map<String, Object> config, String key, long fallback) {

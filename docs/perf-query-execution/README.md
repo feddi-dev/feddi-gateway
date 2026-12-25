@@ -1,5 +1,8 @@
 # Query execution performance
 
+[Pending AWS validation for outbound filters](06-progress-log.md#outbound-filters-december-24-2026)
+tracks the follow-up branch separately from the measured PR 146 build.
+
 ## Latest results
 
 [PR 146 versus Fusion 16.8.2 Native AOT](06-progress-log.md#pr-146-versus-fusion-native-aot-december-24-2026)

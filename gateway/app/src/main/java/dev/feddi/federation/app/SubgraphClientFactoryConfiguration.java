@@ -1,14 +1,18 @@
 package dev.feddi.federation.app;
 
 import dev.feddi.federation.extension.SubgraphClientFactory;
+import dev.feddi.federation.extension.SubgraphExchangeFilter;
 import dev.feddi.federation.extension.SubgraphRequestHeaderCustomizer;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.ssl.SslBundles;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+
+import java.util.List;
 
 /**
  * Configuration for SubgraphClientFactory beans.
@@ -20,6 +24,12 @@ import org.springframework.context.annotation.Configuration;
  */
 @Configuration
 public class SubgraphClientFactoryConfiguration {
+    private List<SubgraphExchangeFilter> filters = List.of();
+
+    @Autowired(required = false)
+    void setFilters(List<SubgraphExchangeFilter> filters) {
+        this.filters = filters;
+    }
 
     /**
      * Creates the default SubgraphClientFactory if no other is defined.
@@ -30,6 +40,6 @@ public class SubgraphClientFactoryConfiguration {
     @ConditionalOnMissingBean(SubgraphClientFactory.class)
     public SubgraphClientFactory subgraphClientFactory(@Nullable SubgraphRequestHeaderCustomizer headerCustomizer,
                                                          ObjectProvider<SslBundles> sslBundles, MeterRegistry registry) {
-        return new DefaultSubgraphClientFactory(headerCustomizer, sslBundles.getIfAvailable(), registry);
+        return new DefaultSubgraphClientFactory(headerCustomizer, sslBundles.getIfAvailable(), registry, filters);
     }
 }

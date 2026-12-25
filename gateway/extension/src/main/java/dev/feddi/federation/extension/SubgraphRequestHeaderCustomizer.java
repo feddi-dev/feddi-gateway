@@ -35,8 +35,8 @@ import org.springframework.http.HttpHeaders;
 public interface SubgraphRequestHeaderCustomizer {
 
     /**
-     * Called after the built-in headers have been forwarded, immediately before the
-     * subgraph request is sent.
+     * Called after the built-in headers have been forwarded and before any
+     * ordered {@link SubgraphExchangeFilter} beans.
      *
      * @param headers the mutable request headers; add or override entries directly
      * @param subgraphName the name of the subgraph the request is being sent to
