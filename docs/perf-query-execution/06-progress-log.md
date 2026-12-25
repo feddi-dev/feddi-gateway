@@ -572,13 +572,49 @@ The run table keeps feddi first in each numeric cell. The second session complet
 - Each constant measurement ran for 120 s after a discarded 120 s warm-up. Each burst ran for 60 s after a discarded 60 s warm-up.
 - [ChilliCream's published methodology](https://chillicream.com/blog/2026-12-07-fusion-16-8) uses dedicated physical machines, temperature control and five measured runs. Our AWS host exposed no temperature readings and the harness used its 90 s cooldown timeout. Two measurements per scenario support a comparison on this host. Small differences and extreme percentiles need caution.
 
-## Outbound filters (December 24, 2026)
+## Outbound Spring integrations, December 24, 2026
 
-The follow-up branch starts at PR 146 commit `1737c00`. It adds optional ordered Spring filters to both
-outbound transports. With filters enabled, each subscription gets its own request bytes and headers,
-and filters can inspect buffered responses before decoding. With no beans, the client skips the chain
-and those copies. The effect on throughput, CPU and latency remains unmeasured.
+Two same-host AWS pairs compared the default gateway with PR 146. The stacked default
+handled 7,144 and 7,179 requests/s. The baseline varied more between runs. The p95
+difference changed direction when the order reversed, so these results establish
+neither a repeatable regression nor a speedup.
 
-Plan one AWS comparison after the optional integrations are ready. Compare the base and final builds
-with integrations disabled first, then measure enabled filters separately. Use the same host and workloads,
-repeat close results and use the individual feature commits to isolate any regression.
+| Run (UTC Dec 25) | Build | Requests/s | p50 ms | p95 ms | p99.9 ms | Gateway CPU ms/request |
+|---|---|---:|---:|---:|---:|---:|
+| 043804 | PR 146 `1737c00` | 7,141 | 5.71 | 14.93 | 34.38 | 0.530 |
+| 044802 | Default `33358a2` | 7,144 | 5.65 | 15.28 | 33.63 | 0.533 |
+| 052500 | Enabled `a08c1ac` | 5,854 | 4.47 | 24.38 | 44.38 | 0.677 |
+| 053340 | Default `c888274` | 7,179 | 5.61 | 15.19 | 35.02 | 0.527 |
+| 054233 | PR 146 `1737c00` | 6,917 | 5.54 | 16.79 | 35.97 | 0.558 |
+| 055208 | Enabled `c888274` | 5,889 | 4.43 | 24.31 | 44.26 | 0.673 |
+
+On the same final commit, enabling the integrations reduced throughput by 18.0%,
+increased p95 by 60.1% and increased gateway CPU time per request by 27.7%. Gateway CPU
+averaged 99.1% with the integrations enabled. Median latency fell while tail latency rose.
+Keep the integrations opt-in. To isolate the cost, measure a pass-through filter, then
+observation and the breaker individually before changing the implementation.
+
+### Scope and validation
+
+- One staging c6a.8xlarge. Four hardware threads each for the gateway and k6, eight for
+  subgraphs and two for system processes. The pinned [benchmark](https://github.com/ChilliCream/graphql-federation-benchmarks/tree/98a624a1965ea2da0066766b327b58dd6998a534)
+  ran the constant heavy query against .NET subgraphs with a discarded 120 s warm-up
+  and a 120 s measurement. No Fusion rerun. The installer fetched each SHA from a
+  private snapshot. All builds used checksum-verified Temurin 25.0.5.1 from the official
+  release after the Adoptium redirect returned HTTP 403 on attempt 043250.
+- All reported samples used direct HTTP for four subgraphs, passed all checks, and
+  had zero HTTP failures and zero dropped iterations. CPU time per request is four
+  threads times average gateway utilization divided by requests/s.
+- Default builds have no filter beans. The follow-up changes between the two default
+  builds affect optional integrations. Enabled builds included Micrometer observations,
+  OpenTelemetry with 10% sampling and span export disabled, reactive Spring Cloud
+  CircuitBreaker with Resilience4j, and the OAuth2 filter with an unmapped registration.
+  The workload uses HTTP. It cannot measure HTTPS token acquisition or refresh. The
+  comparison also cannot attribute costs to individual filters.
+- Rejected run 045701 had 35,038 failed k6 checks despite zero HTTP failures. The
+  gateway log showed the additional Spring Cloud bulkhead rejecting Reviews calls.
+  Commit `a08c1ac` leaves concurrency and timeouts to the gateway by default. A regression
+  test holds 50 calls open together. Run 052500 passed but logged six failed background
+  metric exports. Commit `c888274` excludes the extra OTLP metrics registry from the
+  tracing starter and keeps Prometheus.
+  The final enabled run recorded no bulkhead or exporter errors.

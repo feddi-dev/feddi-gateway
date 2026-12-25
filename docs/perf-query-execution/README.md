@@ -1,9 +1,11 @@
 # Query execution performance
 
-[Pending AWS validation for outbound filters](06-progress-log.md#outbound-filters-december-24-2026)
-tracks the follow-up branch separately from the measured PR 146 build.
-
 ## Latest results
+
+[Outbound Spring integrations](06-progress-log.md#outbound-spring-integrations-december-24-2026)
+showed no consistent regression with the default build in two pairs against PR 146.
+Enabling the optional integrations on the final build reduced throughput 18.0% and
+increased p95 60.1% on the constant heavy query. OAuth2 token acquisition was outside this test.
 
 [PR 146 versus Fusion 16.8.2 Native AOT](06-progress-log.md#pr-146-versus-fusion-native-aot-december-24-2026)
 measured 10.5% higher constant throughput and 16.5% higher burst throughput for feddi
