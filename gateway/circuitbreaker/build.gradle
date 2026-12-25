@@ -1,0 +1,9 @@
+dependencies {
+    implementation platform("org.springframework.boot:spring-boot-dependencies:${libs.versions.spring.boot.get()}")
+    implementation project(':extension')
+    implementation libs.spring.boot.autoconfigure
+    implementation 'org.springframework.cloud:spring-cloud-starter-circuitbreaker-reactor-resilience4j:5.1.0'
+
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testRuntimeOnly libs.junit.platform.launcher
+}

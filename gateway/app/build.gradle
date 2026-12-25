@@ -54,6 +54,10 @@ dependencies {
 		runtimeOnly 'org.springframework.boot:spring-boot-starter-opentelemetry'
 	}
 
+	if (providers.gradleProperty('subgraphCircuitBreaker').map { it.toBoolean() }.getOrElse(false)) {
+		runtimeOnly project(':circuitbreaker')
+	}
+
 	// YAML parsing for config files
 	implementation libs.jackson.dataformat.yaml
 

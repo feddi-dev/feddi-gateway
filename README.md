@@ -335,6 +335,27 @@ OpenTelemetry build run `./gradlew :app:feddiGatewayDistZip -PsubgraphTracing=tr
 `gateway/` and configure the OTLP collector and sampling in Spring Boot. Without a tracing
 handler, observations provide metrics and the gateway retains its existing trace header forwarding.
 
+#### Subgraph circuit breakers
+
+Build with `-PsubgraphCircuitBreaker=true` to include the optional Spring Cloud CircuitBreaker
+and Resilience4j module. Enable it with Spring properties, for example in `application.yml`.
+
+```yaml
+feddi.gateway.subgraph.circuit-breaker.enabled: true
+spring.cloud.circuitbreaker.resilience4j.disable-time-limiter: true
+resilience4j.circuitbreaker.instances.products:
+  sliding-window-size: 100
+  minimum-number-of-calls: 20
+  failure-rate-threshold: 50
+```
+
+Each subgraph name identifies one circuit shared by ordinary calls and variable batches.
+Transport errors and HTTP 5xx count as failures. HTTP responses still reach the gateway decoder.
+HTTP 4xx and GraphQL errors in a successful HTTP response do not trip the breaker.
+Capability probes bypass the circuit. An open circuit rejects calls without sending a POST.
+The example disables the separate Spring Cloud time limiter so the gateway controls deadlines.
+Configure a separate limit only if it fits your gateway timeout budget.
+
 ### Launcher Environment Variables
 
 The distribution launcher script supports these environment variables:
