@@ -19,11 +19,13 @@ import org.springframework.cloud.context.scope.refresh.RefreshScopeRefreshedEven
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpHeaders;
 import reactor.core.Disposable;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.publisher.Sinks;
 
 import java.net.URI;
 import java.util.ArrayList;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -98,6 +100,51 @@ class SubgraphCircuitBreakerTest {
                 calls.forEach(Disposable::dispose);
             }
         });
+    }
+
+    @Test
+    void rejectsSustainedTrafficAndRecoversAfterHealthyHalfOpenCalls() {
+        runner.withPropertyValues("feddi.gateway.subgraph.circuit-breaker.enabled=true",
+            "resilience4j.circuitbreaker.instances.products.permitted-number-of-calls-in-half-open-state=2",
+            "resilience4j.circuitbreaker.instances.products.wait-duration-in-open-state=1h").run(ctx -> {
+                var filter = ctx.getBean(SubgraphExchangeFilter.class);
+                var breaker = ctx.getBean(CircuitBreakerRegistry.class).circuitBreaker("products");
+                var failed = new SubgraphResponse(503, HttpHeaders.EMPTY, new byte[0]);
+                var ok = new SubgraphResponse(200, HttpHeaders.EMPTY, new byte[0]);
+                var attempts = new AtomicInteger();
+                var outage = Sinks.<SubgraphResponse>one();
+                var burst = Flux.range(0, 50).flatMap(i ->
+                    filter.filter(request("products", Kind.SINGLE), r -> {
+                        attempts.incrementAndGet();
+                        return outage.asMono();
+                    })).collectList().toFuture();
+                assertThat(attempts).hasValue(50);
+                outage.tryEmitValue(failed);
+                assertThat(burst.orTimeout(5, TimeUnit.SECONDS).join()).hasSize(50).containsOnly(failed);
+                assertThat(breaker.getState()).isEqualTo(CircuitBreaker.State.OPEN);
+
+                for (int i = 0; i < 500; i++) {
+                    assertThatThrownBy(() -> filter.filter(request("products", Kind.SINGLE), r -> {
+                        attempts.incrementAndGet();
+                        return Mono.just(ok);
+                    }).block()).isInstanceOf(CallNotPermittedException.class);
+                }
+                assertThat(attempts).hasValue(50);
+                // Advance the provider's recovery window deterministically without sleeping.
+                breaker.transitionToHalfOpenState();
+                for (int i = 0; i < 2; i++) {
+                    assertThat(filter.filter(request("products", Kind.SINGLE), r -> Mono.just(failed)).block())
+                        .isSameAs(failed);
+                }
+                assertThat(breaker.getState()).isEqualTo(CircuitBreaker.State.OPEN);
+                breaker.transitionToHalfOpenState();
+                for (int i = 0; i < 2; i++) {
+                    assertThat(filter.filter(request("products", Kind.VARIABLE_BATCH), r -> Mono.just(ok)).block())
+                        .isSameAs(ok);
+                }
+                assertThat(breaker.getState()).isEqualTo(CircuitBreaker.State.CLOSED);
+                assertThat(filter.filter(request("products", Kind.SINGLE), r -> Mono.just(ok)).block()).isSameAs(ok);
+            });
     }
 
     @Test
