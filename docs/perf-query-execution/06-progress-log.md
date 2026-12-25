@@ -618,3 +618,90 @@ observation and the breaker individually before changing the implementation.
   metric exports. Commit `c888274` excludes the extra OTLP metrics registry from the
   tracing starter and keeps Prometheus.
   The final enabled run recorded no bulkhead or exporter errors.
+
+## Spring integration costs, December 25, 2026
+
+With the optional integrations enabled, the optimized gateway processed **9.1% more
+requests/s** and used **9.0% less CPU per request** than `c888274` in the 75 s
+comparison. p95 fell **12.0%**. Median latency rose from 4.55 to 4.62 ms.
+
+### Where the time went
+
+Run `070441` screened one configuration at a time on `c888274`. All times are in ms.
+The pass-through case uses the OAuth2 filter with no matching subgraph.
+
+| Configuration | Requests/s | Change vs default | p95 | CPU ms/request |
+|---|---:|---:|---:|---:|
+| Default | 7,021 | — | 15.52 | 0.535 |
+| Pass-through | 6,764 | −3.7% | 17.27 | 0.559 |
+| Observation | 6,583 | −6.2% | 19.06 | 0.581 |
+| Spring Cloud CircuitBreaker | 6,437 | −8.3% | 20.40 | 0.603 |
+| Observation and tracing | 6,186 | −11.9% | 21.38 | 0.632 |
+| All integrations | 5,842 | −16.8% | 24.19 | 0.676 |
+
+Each enabled case pays some of the same filter and transport costs. Adding the
+percentages would count that work more than once. The combined loss was close to the
+18.0% measured on December 24. Reducing trace sampling from 10% to zero in run
+`072957` reached 6,265 requests/s and 21.47 ms p95 with observation and tracing.
+That small throughput difference across runs gave us little reason to change sampling.
+
+A separate combined JFR recording yielded 5,427 execution samples in the last 45 s.
+Breaker factory creation appeared in 4.63% of stacks, header application in 3.00%
+and Micrometer thread-local restoration in 2.52%. These inclusive counts overlap.
+All 137 restoration samples passed through Reactor's `handle` operator.
+
+### Changes kept
+
+1. `5d8a7af` builds the filter chain once per client, keeps replay protection per call,
+   copies request bytes only when a filter reads them and avoids redundant header copies.
+2. `be3b359` reuses up to 256 Spring Cloud breaker wrappers, keyed by subgraph name.
+   A Spring Cloud refresh invalidates the cache. The provider still owns circuit state.
+3. `3ae4614` removes a pass-through handler and uses `map` for response decoding,
+   avoiding thread-local restoration around internal handlers. Reactor context remains
+   available to filters.
+
+| Run | Enabled build | Requests/s | p50 | p95 | CPU ms/request |
+|---|---|---:|---:|---:|---:|
+| 072957 | Original | 5,809 | 4.62 | 24.14 | 0.680 |
+| 072957 | Chain and copies | 5,954 | 4.54 | 23.73 | 0.663 |
+| 072957 | Plus breaker reuse | 6,132 | 4.67 | 22.51 | 0.639 |
+| 083302 | Original | 5,808 | 4.55 | 24.32 | 0.679 |
+| 083302 | Chain, copies and breaker reuse | 6,113 | 4.44 | 23.28 | 0.646 |
+| 083302 | All three changes | 6,335 | 4.62 | 21.39 | 0.618 |
+
+The first two changes together improved throughput by 5.6% and 5.3% in the two
+comparisons. The last step also included cache invalidation on refresh. No refresh
+was triggered during measurement. Per-mode build logs identify the private snapshots
+`9eafb2c`, `cfcd44b` and `0a1c699` respectively. The latter matches the production
+sources through `3ae4614`. The batch metadata alone identifies only the starting ref.
+
+### Remaining cost
+
+Run `084834` compared the same optimized source with and without the optional integrations.
+
+| Build | Requests/s | p50 | p95 | p99.9 | CPU ms/request |
+|---|---:|---:|---:|---:|---:|
+| Default | 7,036 | 5.66 | 15.66 | 35.18 | 0.538 |
+| All integrations | 6,290 | 4.51 | 21.98 | 41.38 | 0.626 |
+
+Throughput fell 10.6%, CPU time per request rose 16.4% and p95 rose 40.4%.
+Keep the integrations opt-in. At 50 continuous users the gateway averaged 95% CPU
+by default and 98% with integrations. The faster median and slower tail describe
+this near-saturated workload. They do not establish latency at equal request rates.
+
+### Measurement scope
+
+- One staging c6a.8xlarge with four hardware threads each for the gateway and k6,
+  eight for the subgraphs and two for system processes. Same benchmark at `98a624a`
+  and Temurin 25.0.5.1 as December 24. Constant heavy query, 50 users, direct HTTP
+  to four .NET subgraphs without injected latency. No Fusion rerun.
+- Run IDs are UTC on December 25. Screening used 45 s each for warm-up and measurement.
+  Confirmation and the final comparison used 75 s each. Warm-up was discarded and
+  cooldown capped at 5 s. Each row is a single measurement. Treat small differences
+  as directional. All checks passed, with zero HTTP failures, dropped iterations or
+  logged gateway errors.
+- The combined configuration enabled Micrometer observations, OpenTelemetry tracing
+  with 10% sampling and export disabled, Spring Cloud reactive CircuitBreaker with
+  Resilience4j and the OAuth2 filter with an unmapped registration. Spring Cloud's
+  extra bulkhead and time limiter were disabled. HTTPS token acquisition, token
+  refresh and span export costs remain unmeasured.
