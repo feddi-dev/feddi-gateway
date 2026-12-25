@@ -5,6 +5,7 @@ dependencies {
     implementation 'org.springframework.security:spring-security-oauth2-client'
     implementation libs.spring.webflux
     testImplementation libs.reactor.netty.http
+    testRuntimeOnly 'tools.jackson.core:jackson-databind'
 
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testRuntimeOnly libs.junit.platform.launcher

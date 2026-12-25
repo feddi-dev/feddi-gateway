@@ -12,6 +12,7 @@ import org.springframework.security.oauth2.client.AuthorizedClientServiceReactiv
 import org.springframework.security.oauth2.client.ClientCredentialsReactiveOAuth2AuthorizedClientProvider;
 import org.springframework.security.oauth2.client.InMemoryReactiveOAuth2AuthorizedClientService;
 import org.springframework.security.oauth2.client.OAuth2AuthorizeRequest;
+import org.springframework.security.oauth2.client.OAuth2AuthorizedClient;
 import org.springframework.security.oauth2.client.ReactiveOAuth2AuthorizedClientManager;
 import org.springframework.security.oauth2.client.endpoint.OAuth2ClientCredentialsGrantRequest;
 import org.springframework.security.oauth2.client.endpoint.ReactiveOAuth2AccessTokenResponseClient;
@@ -24,6 +25,7 @@ import reactor.core.publisher.Mono;
 import java.net.URI;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /** Optional client-credentials example. No incoming WebFlux security chain is required. */
 @AutoConfiguration
@@ -78,6 +80,8 @@ public class SubgraphOAuth2AutoConfiguration {
     }
 
     static SubgraphExchangeFilter filter(Settings settings, ReactiveOAuth2AuthorizedClientManager manager) {
+        // One service principal per registration. Spring Security still owns token storage and expiry.
+        var pending = new ConcurrentHashMap<String, Authorization>();
         return (request, chain) -> {
             var client = settings.clients().get(request.subgraphName());
             if (client == null) {
@@ -86,14 +90,27 @@ public class SubgraphOAuth2AutoConfiguration {
             if (!client.endpoint().equals(request.uri())) {
                 return Mono.error(new IllegalStateException("OAuth2 endpoint mismatch for " + request.subgraphName()));
             }
-            var authorization = OAuth2AuthorizeRequest.withClientRegistrationId(request.subgraphName())
-                .principal("feddi-gateway").build();
-            return manager.authorize(authorization)
+            return Mono.defer(() -> pending.computeIfAbsent(request.subgraphName(),
+                name -> new Authorization(name, manager, pending)).result)
                 .switchIfEmpty(Mono.error(() -> new IllegalStateException("No subgraph OAuth2 token")))
                 .flatMap(authorized -> {
                     request.headers().setBearerAuth(authorized.getAccessToken().getTokenValue());
                     return chain.exchange(request);
                 });
         };
+    }
+
+    /** A late cancellation must never remove a newer authorization for the same registration. */
+    private static final class Authorization {
+        private final Mono<OAuth2AuthorizedClient> result;
+
+        Authorization(String name, ReactiveOAuth2AuthorizedClientManager manager,
+                      Map<String, Authorization> pending) {
+            var request = OAuth2AuthorizeRequest.withClientRegistrationId(name).principal("feddi-gateway").build();
+            result = Mono.defer(() -> manager.authorize(request))
+                .doOnTerminate(() -> pending.remove(name, this))
+                .doOnCancel(() -> pending.remove(name, this))
+                .share();
+        }
     }
 }

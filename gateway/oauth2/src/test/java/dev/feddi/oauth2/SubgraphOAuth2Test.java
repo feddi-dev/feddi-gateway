@@ -10,6 +10,7 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpHeaders;
+import org.springframework.security.oauth2.client.OAuth2AuthorizedClient;
 import org.springframework.security.oauth2.client.endpoint.OAuth2ClientCredentialsGrantRequest;
 import org.springframework.security.oauth2.client.endpoint.ReactiveOAuth2AccessTokenResponseClient;
 import org.springframework.security.oauth2.core.OAuth2AccessToken;
@@ -95,6 +96,32 @@ class SubgraphOAuth2Test {
             assertThat(filter.filter(other, r -> Mono.just(OK)).block()).isSameAs(OK);
             assertThat(other.headers().getFirst("authorization")).isEqualTo("Bearer user");
             assertThat(ctx.getBean(Tokens.class).calls).hasValue(0);
+        });
+    }
+
+    @Test
+    void cancellationAndFailureAllowNewAuthorizationAttempts() {
+        configured.run(ctx -> {
+            var settings = ctx.getBean(SubgraphOAuth2AutoConfiguration.Settings.class);
+            var attempts = new AtomicInteger();
+            var cancellations = new AtomicInteger();
+            var filter = SubgraphOAuth2AutoConfiguration.filter(settings, r -> {
+                if (attempts.incrementAndGet() == 1) {
+                    return Mono.<OAuth2AuthorizedClient>never()
+                        .doOnCancel(cancellations::incrementAndGet);
+                }
+                return Mono.error(new IllegalStateException("denied"));
+            });
+            var call = filter.filter(request("products", ENDPOINT, SubgraphRequest.Kind.SINGLE), r -> Mono.just(OK));
+            var first = call.subscribe();
+            var second = call.subscribe();
+            first.dispose();
+            assertThat(cancellations).hasValue(0);
+            second.dispose();
+            assertThat(cancellations).hasValue(1);
+            assertThatThrownBy(call::block).hasMessage("denied");
+            assertThatThrownBy(call::block).hasMessage("denied");
+            assertThat(attempts).hasValue(3);
         });
     }
 
