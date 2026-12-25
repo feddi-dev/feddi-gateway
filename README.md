@@ -342,7 +342,6 @@ and Resilience4j module. Enable it with Spring properties, for example in `appli
 
 ```yaml
 feddi.gateway.subgraph.circuit-breaker.enabled: true
-spring.cloud.circuitbreaker.resilience4j.disable-time-limiter: true
 resilience4j.circuitbreaker.instances.products:
   sliding-window-size: 100
   minimum-number-of-calls: 20
@@ -353,8 +352,10 @@ Each subgraph name identifies one circuit shared by ordinary calls and variable 
 Transport errors and HTTP 5xx count as failures. HTTP responses still reach the gateway decoder.
 HTTP 4xx and GraphQL errors in a successful HTTP response do not trip the breaker.
 Capability probes bypass the circuit. An open circuit rejects calls without sending a POST.
-The example disables the separate Spring Cloud time limiter so the gateway controls deadlines.
-Configure a separate limit only if it fits your gateway timeout budget.
+The gateway disables Spring Cloud's extra bulkhead and time limiter by default. The gateway's
+connection limits, queue and deadlines still apply. To explicitly add a second limit, set
+`spring.cloud.circuitbreaker.bulkhead.resilience4j.enabled=true` or
+`spring.cloud.circuitbreaker.resilience4j.disable-time-limiter=false` and configure its budget.
 
 #### OAuth2 client credentials
 

@@ -7,3 +7,8 @@ dependencies {
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testRuntimeOnly libs.junit.platform.launcher
 }
+
+// Exercise the same defaults as the packaged gateway.
+tasks.named('processTestResources') {
+    from(project(':app').file('src/main/resources/application.properties'))
+}

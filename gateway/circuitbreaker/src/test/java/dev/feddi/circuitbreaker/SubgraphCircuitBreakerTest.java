@@ -2,20 +2,25 @@ package dev.feddi.circuitbreaker;
 
 import dev.feddi.federation.extension.FeddiGatewayRequestContext;
 import dev.feddi.federation.extension.SubgraphExchangeFilter;
-import dev.feddi.federation.extension.SubgraphRequest;
 import dev.feddi.federation.extension.SubgraphRequest.Kind;
+import dev.feddi.federation.extension.SubgraphRequest;
 import dev.feddi.federation.extension.SubgraphResponse;
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
+import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpHeaders;
+import reactor.core.Disposable;
 import reactor.core.publisher.Mono;
+import reactor.core.publisher.Sinks;
 
 import java.net.URI;
+import java.util.ArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -27,8 +32,8 @@ class SubgraphCircuitBreakerTest {
     }
 
     private final ApplicationContextRunner runner = new ApplicationContextRunner().withUserConfiguration(App.class)
-        .withPropertyValues("spring.cloud.circuitbreaker.resilience4j.disable-time-limiter=true",
-            "resilience4j.circuitbreaker.instances.products.minimum-number-of-calls=2",
+        .withInitializer(new ConfigDataApplicationContextInitializer())
+        .withPropertyValues("resilience4j.circuitbreaker.instances.products.minimum-number-of-calls=2",
             "resilience4j.circuitbreaker.instances.products.sliding-window-size=2");
 
     private static SubgraphRequest request(String name, Kind kind) {
@@ -39,6 +44,30 @@ class SubgraphCircuitBreakerTest {
     @Test
     void offByDefault() {
         runner.run(ctx -> assertThat(ctx).doesNotHaveBean(SubgraphExchangeFilter.class));
+    }
+
+    @Test
+    void gatewayDefaultsDoNotAddASecondConcurrencyLimit() {
+        runner.withPropertyValues("feddi.gateway.subgraph.circuit-breaker.enabled=true").run(ctx -> {
+            var filter = ctx.getBean(SubgraphExchangeFilter.class);
+            var pending = Sinks.<SubgraphResponse>one();
+            var started = new AtomicInteger();
+            var calls = new ArrayList<Disposable>();
+            var failures = new ArrayList<Throwable>();
+            try {
+                // Keep more than the default Resilience4j bulkhead capacity in flight together.
+                for (int i = 0; i < 50; i++) {
+                    calls.add(filter.filter(request("reviews", Kind.SINGLE), r -> {
+                        started.incrementAndGet();
+                        return pending.asMono();
+                    }).subscribe(response -> { }, failures::add));
+                }
+                assertThat(failures).isEmpty();
+                assertThat(started).hasValue(50);
+            } finally {
+                calls.forEach(Disposable::dispose);
+            }
+        });
     }
 
     @Test
