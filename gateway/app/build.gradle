@@ -49,6 +49,11 @@ dependencies {
 	implementation 'org.springframework.boot:spring-boot-starter-webflux'
 	implementation 'org.springframework.boot:spring-boot-starter-actuator'
 
+	// Opt-in exporter and tracing bridge. Observation alone uses the existing Actuator dependency.
+	if (providers.gradleProperty('subgraphTracing').map { it.toBoolean() }.getOrElse(false)) {
+		runtimeOnly 'org.springframework.boot:spring-boot-starter-opentelemetry'
+	}
+
 	// YAML parsing for config files
 	implementation libs.jackson.dataformat.yaml
 
@@ -57,6 +62,8 @@ dependencies {
 
 	// Testing
 	testImplementation 'org.springframework.boot:spring-boot-starter-test'
+	testImplementation 'io.micrometer:micrometer-tracing-bridge-otel'
+	testImplementation 'io.opentelemetry:opentelemetry-sdk-testing'
 	testImplementation libs.reactor.test
 	testRuntimeOnly libs.junit.platform.launcher
 

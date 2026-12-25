@@ -322,6 +322,19 @@ SubgraphExchangeFilter correlationFilter(MeterRegistry registry) {
 - The built-in client skips the chain and header and payload copies when no filters are registered.
   A custom `SubgraphClientFactory` controls its own filtering.
 
+#### Subgraph tracing
+
+Enable `feddi.gateway.subgraph.observation.enabled=true` as a Spring property, for example with
+`-Dfeddi.gateway.subgraph.observation.enabled=true`. This registers an ordered Micrometer sender
+observation for each exchange on either transport. The default is off. The observation uses
+the incoming Reactor observation as parent and records the subgraph, request kind and HTTP
+status. It ends on completion, failure or cancellation.
+
+To export spans, supply a Micrometer tracing bridge and sender handler. For a Boot-managed
+OpenTelemetry build run `./gradlew :app:feddiGatewayDistZip -PsubgraphTracing=true` in
+`gateway/` and configure the OTLP collector and sampling in Spring Boot. Without a tracing
+handler, observations provide metrics and the gateway retains its existing trace header forwarding.
+
 ### Launcher Environment Variables
 
 The distribution launcher script supports these environment variables:
