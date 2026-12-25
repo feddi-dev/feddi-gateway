@@ -51,7 +51,10 @@ dependencies {
 
 	// Opt-in exporter and tracing bridge. Observation alone uses the existing Actuator dependency.
 	if (providers.gradleProperty('subgraphTracing').map { it.toBoolean() }.getOrElse(false)) {
-		runtimeOnly 'org.springframework.boot:spring-boot-starter-opentelemetry'
+		runtimeOnly('org.springframework.boot:spring-boot-starter-opentelemetry') {
+			// A tracing build should not also export gateway metrics to an OTLP collector.
+			exclude group: 'io.micrometer', module: 'micrometer-registry-otlp'
+		}
 	}
 
 	if (providers.gradleProperty('subgraphCircuitBreaker').map { it.toBoolean() }.getOrElse(false)) {
